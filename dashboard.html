@@ -613,10 +613,12 @@ function prep(j) {
   STORES.forEach((s) => {
     s.pd = { 11: Array.from({ length: PER[11].totalDays }, () => [0, 0]), 12: Array.from({ length: PER[12].totalDays }, () => [0, 0]) };
     s.pm = { 11: { q: 0, v: 0 }, 12: { q: 0, v: 0 } }; s.pe12 = { q: 0, v: 0 }; s.ptd = { q: 0, v: 0 };
+    s.pAll = []; s.plm = { q: 0, v: 0 }; s.plmtd = { q: 0, v: 0 }; s.plmDays = [];          // MoM: [date ms, qty, value] per day
   });
   split(j.pdaily).forEach(([d, site, q, v]) => {
     const s = map.get(site); if (!s) return;
     const dt = parseDate(`${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}`), m = dt <= PER[11].end ? 11 : 12;
+    s.pAll.push([dt.getTime(), +q, +v]);
     const di = Math.round((dt - PER[m].start) / dayMs); if (di < 0 || di >= PER[m].totalDays) return;
     s.pd[m][di][0] += +q; s.pd[m][di][1] += +v; s.pm[m].q += +q; s.pm[m].v += +v;
   });
@@ -638,6 +640,7 @@ function prep(j) {
 function applyPeriod() {
   const k = state.prog, pesta = isP(k), m = state.pm;
   Object.assign(D, pesta ? D.PER[m] : D.PER.s);
+  if (pesta) D.lm = lmWindow(D);
   const runEst = (x) => D.doneDays ? x / D.doneDays * D.totalDays : 0;
   STORES.forEach((s) => {
     if (pesta) {
@@ -646,10 +649,33 @@ function applyPeriod() {
       s.est.p = m === 11 ? runEst(a.q) : s.pe12.q; s.est.pv = m === 11 ? runEst(a.v) : s.pe12.v;
       s.today.p = D.hasToday ? s.ptd.q : 0; s.today.pv = D.hasToday ? s.ptd.v : 0;
       s.pdays = s.pd[m];
+      const L = D.lm, lmDays = Array.from({ length: L.days }, () => [0, 0]);
+      s.plm = { q: 0, v: 0 }; s.plmtd = { q: 0, v: 0 };
+      s.pAll.forEach(([t, q, v]) => {
+        if (t < L.start.getTime() || t > L.end.getTime()) return;
+        const i = Math.round((t - L.start.getTime()) / dayMs);
+        s.plm.q += q; s.plm.v += v; lmDays[i][0] += q; lmDays[i][1] += v;
+        if (i < D.doneDays) { s.plmtd.q += q; s.plmtd.v += v; }
+      });
+      s.plmDays = lmDays;
       s.models.forEach((x) => { x.mtd = m === 11 ? x.p11 : x.p12; x.est = m === 11 ? runEst(x.p11) : x.e12; });
     } else s.models.forEach((x) => { x.mtd = x.n.mtd; x.est = x.n.est; });
   });
 }
+
+// Pesta MoM: the same window one month earlier (16-30 Nov -> 16-30 Oct; December -> 1-30 Nov)
+function lmWindow(P) {
+  const start = new Date(P.start.getFullYear(), P.start.getMonth() - 1, P.start.getDate());
+  const lastPrev = new Date(P.start.getFullYear(), P.start.getMonth(), 0);
+  let end = new Date(P.end.getFullYear(), P.end.getMonth() - 1, P.end.getDate());
+  if (end > lastPrev || end.getMonth() !== lastPrev.getMonth()) end = lastPrev;
+  const days = Math.round((end - start) / dayMs) + 1, tdDays = Math.min(P.doneDays, days);
+  const f = (d) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  const tdEnd = new Date(start.getTime() + Math.max(0, tdDays - 1) * dayMs);
+  return { start, end, days, tdDays, label: `${start.getDate()}–${f(end)}`, tdLabel: tdDays ? (tdDays === 1 ? f(start) : `${start.getDate()}–${f(tdEnd)}`) : "—",
+           monthName: start.toLocaleDateString("en-GB", { month: "long" }) };
+}
+const momHtml = (g) => g == null ? `<span class="muted">—</span>` : `<span class="${g >= 0 ? "s-good" : "s-crit"}" style="font-weight:650">${g >= 0 ? "+" : ""}${Math.round(g * 100)}%</span>`;
 
 // per-store metrics for the selected target
 function metrics(s, k = state.prog) {
@@ -667,7 +693,8 @@ function metrics(s, k = state.prog) {
     achv: target ? mtd / target : null, achvT: target ? tot / target : null, estAchv: target ? est / target : null,
     onMtd: target > 0 && pace >= 1, onEst: target > 0 && est >= target,
     need: gap / D.remDays, cover: coverOf(stock, estQ), short: target > 0 && stock < gapQ,
-    inactive: D.hasToday && today <= 0, noTrx: D.hasToday && s.orders === 0, ...(k === "r" ? { ...tierFields(s.tiers, est, tot), ...growth(est, s.lm) } : {}) };
+    inactive: D.hasToday && today <= 0, noTrx: D.hasToday && s.orders === 0, ...(k === "r" ? { ...tierFields(s.tiers, est, tot), ...growth(est, s.lm) } : {}),
+    ...(isP(k) ? momFields(k === "pv" ? s.plm.v : s.plm.q, k === "pv" ? s.plmtd.v : s.plmtd.q, est, mtd) : {}) };
 }
 // Racing: current tier from the month-end ESTIMATE (SUM_month_est_quantity), the next tier to pass, and what it takes
 // tier comes from the estimate; both gaps use what is already sold: target - (MTD + today)
@@ -679,6 +706,10 @@ function tierFields(tiers, est, sold) {
   const toNext = next != null ? Math.max(0, next - sold) : 0;     // gap to move up = next tier - (MTD + today)
   const toT5 = Math.max(0, tiers[4] - sold);                      // gap to Tier 5 = T5 - (MTD + today)
   return { tiers, hasTier: true, zone, next, toNext, needNext: toNext / D.remDays, toT5, needT5: toT5 / D.remDays };
+}
+// Pesta MoM: index = estimate ÷ last month (same window); MTD vs last month to date (same number of completed days)
+function momFields(lm, lmtd, est, mtd) {
+  return { ...growth(est, lm), lmtd, mom: lmtd > 0 ? mtd / lmtd - 1 : null };
 }
 // Racing growth MoM index = month estimate this month / last month qty (S+Z)
 function growth(est, lm) {
@@ -694,9 +725,9 @@ const PICKS = {
   estOn: ["on track (estimate)", (m) => m.onEst], estOff: ["not on track (estimate)", (m) => !m.onEst],
   inact: () => [`with no ${isP() ? "Samsung Device" : PROG[state.prog]} sale today`, (m) => m.inactive], noTrx: ["with no transaction at all today", (m) => m.noTrx],
   short: ["with stock below remaining gap", (m) => m.short],
-  growUp: ["growing MoM (Racing estimate above last month)", (m) => m.grow],
-  growDown: ["not growing MoM (Racing estimate at or below last month)", (m) => m.idx != null && !m.grow],
-  noLm: ["with no S+Z sales last month (Racing)", (m) => "idx" in m && m.idx == null],
+  growUp: ["growing MoM (estimate above last month)", (m) => m.grow],
+  growDown: ["not growing MoM (estimate at or below last month)", (m) => m.idx != null && !m.grow],
+  noLm: ["with no sales last month", (m) => "idx" in m && m.idx == null],
   ...Object.fromEntries([0, 1, 2, 3, 4, 5].map((t) => ["tier" + t, [`in ${TIER_LBL[t]} by month-end estimate (Racing)`, (m) => m.hasTier && m.zone === t]])),
 };
 const pickDef = (k) => typeof PICKS[k] === "function" ? PICKS[k]() : PICKS[k];
@@ -936,6 +967,11 @@ function sumMetrics(rows, k = state.prog) {
       if (m.hasTier) { s.tiers.forEach((v, i) => tiers[i] += v); o.byTier[m.zone]++; } });      // tiers: stores with a Racing target
     Object.assign(o, tierFields(tiers, o.est, o.tot), { lm, idx: lm > 0 ? o.est / lm : null });
   }
+  if (isP(k)) {
+    o.lm = 0; o.lmtd = 0; o.grow = 0; o.notGrow = 0; o.noLm = 0;
+    rows.forEach((s) => { const m = metrics(s, k); o.lm += m.lm; o.lmtd += m.lmtd; if (m.idx == null) o.noLm++; else if (m.grow) o.grow++; else o.notGrow++; });
+    o.idx = o.lm > 0 ? o.est / o.lm : null; o.mom = o.lmtd > 0 ? o.mtd / o.lmtd - 1 : null;
+  }
   return o;
 }
 
@@ -950,7 +986,8 @@ function renderKpis(rows) {
       <div class="bar" title="Tick = time gone (${pct(expFrac)}) · circle = month-end estimate"><i style="width:${Math.min(100, (o.achv || 0) * 100)}%"></i><b style="left:${expFrac * 100}%"></b><u style="left:${Math.min(100, (o.estAchv || 0) * 100)}%"></u></div>
       <div class="foot">${statusHtml(statusOf(o.pace, o.target > 0))} · time gone ${pct(expFrac)}</div>
       <div class="est">Est. ${isP(k) ? "program-end" : "month-end"} <b>${pct(o.estAchv)}</b> · ${k === "pv" ? "Rp " + fv(o.est) : fmt(o.est) + " units"}</div>
-      <div class="est">Incl. today <b>${pct(o.achvT)}</b> · gap ${fq(o.gapAgg, k)} · <b>${fd(o.gapAgg / D.remDays, k)}</b>/day</div></div>`;
+      <div class="est">Incl. today <b>${pct(o.achvT)}</b> · gap ${fq(o.gapAgg, k)} · <b>${fd(o.gapAgg / D.remDays, k)}</b>/day</div>
+      ${isP(k) ? `<div class="est" title="Last month = the same window one month earlier (${D.lm.label}): ${k === "pv" ? "Rp " + fv(o.lm) : fmt(o.lm) + " units"}. MTD vs last month to date = ${D.lm.tdLabel} (${D.lm.tdDays} days)">MoM vs ${D.lm.label}: index <b>${idxHtml(o.idx)}</b> · MTD ${momHtml(o.mom)} vs ${D.lm.tdLabel}</div>` : ""}</div>`;
   };
   const o = sumMetrics(rows), P = PROG[state.prog], isR = state.prog === "r";
   const btn = (k, n, dis) => `<button type="button" data-pick="${k}" aria-pressed="${state.pick === k}" ${dis ? "disabled" : ""}><b>${dis ? "—" : fmt(n)}</b></button>`;
@@ -968,7 +1005,11 @@ function renderKpis(rows) {
         <div class="sep"></div>
         ${btn("estOn", o.onEst)}<span>on track by estimate · ${btn("estOff", o.withT - o.onEst).replace("<b>", "<b style='font-size:15px;color:var(--critical-text)'>")} not</span>
       </div>
-      <div class="foot">of ${fmt(o.withT)} stores with a target · click a number to list them${o.onMtd === o.onEst && D.doneDays ? `<br><span class="muted" title="The estimate = MTD ÷ ${D.doneDays} days × ${D.totalDays}, so a store whose MTD is on pace is also on track by estimate">Same count: the estimate is the MTD run-rate × ${D.totalDays}/${D.doneDays}</span>` : ""}</div></div>`;
+      ${isP() ? `<div class="pick" style="margin-top:6px"><div class="sep"></div>
+        ${btn("growUp", o.grow)}<span class="s-good">▲ growing MoM (est. &gt; ${D.lm.label})</span>
+        ${btn("growDown", o.notGrow)}<span class="s-crit">▼ not growing</span>
+        ${o.noLm ? `${btn("noLm", o.noLm)}<span class="muted">no sales ${D.lm.label}</span>` : ""}</div>` : ""}
+      <div class="foot">of ${fmt(o.withT)} stores with a target · click a number to list them${o.onMtd === o.onEst && D.doneDays && !(isP() && state.pm === 12) ? `<br><span class="muted" title="The estimate = MTD ÷ ${D.doneDays} days × ${D.totalDays}, so a store whose MTD is on pace is also on track by estimate">Same count: the estimate is the MTD run-rate × ${D.totalDays}/${D.doneDays}</span>` : ""}</div></div>`;
   const runRate = o.rate, needDay = o.gapAgg / D.remDays;
   const today = `<div class="card kpi"><div class="label">Today so far · ${P}</div>
       <div class="value">${D.hasToday ? fq(o.today) : "—"} <small>${unitOf()}</small></div>
@@ -1035,12 +1076,15 @@ function renderPace(rows) {
   const svg = document.getElementById("paceChart"), box = document.getElementById("paceBox");
   const ph = isPhone(), W = ph ? 400 : 640, H = ph ? 300 : 220, m = { l: ph ? 40 : 48, r: state.prog === "r" ? 30 : 16, t: ph ? 8 : 12, b: 28 }, iw = W - m.l - m.r, ih = H - m.t - m.b;
   const k = state.prog, ki = KI[k], o = sumMetrics(rows);
-  document.getElementById("paceNote").textContent = `${PROG[k]}${k === "pv" ? " (Rp)" : " units"} · ${rows.length} store${rows.length === 1 ? "" : "s"} · completed days from sales_vs_stock, today as a separate point${k === "r" ? " · dashed lines = tier 1 pace, dotted = tiers 2–5" : ""}`;
+  document.getElementById("paceNote").textContent = `${PROG[k]}${k === "pv" ? " (Rp)" : " units"} · ${rows.length} store${rows.length === 1 ? "" : "s"} · completed days from sales_vs_stock, today as a separate point${k === "r" ? " · dashed lines = tier 1 pace, dotted = tiers 2–5" : ""}${isP(k) ? ` · grey dashed = last month (${D.lm.label}) by day of the window` : ""}`;
   const perDay = new Array(D.totalDays).fill(0);
   rows.forEach((s) => (isP(k) ? s.pdays : s.days).forEach((d, i) => perDay[i] += d[ki]));
   const cum = []; let c = 0;
   for (let i = 0; i < D.doneDays; i++) { c += perDay[i]; cum.push(c); }
-  const c0 = c, yMax = Math.max(k === "r" && o.tiers ? o.tiers[4] : o.target, o.est, c + o.today, 1) * 1.12;
+  // Pesta: last month's cumulative sales, same window one month earlier, day by day
+  const lmCum = [];
+  if (isP(k)) { const lmDay = new Array(D.lm.days).fill(0); rows.forEach((s) => s.plmDays.forEach((d, i) => lmDay[i] += d[ki])); let lc = 0; lmDay.forEach((v) => lmCum.push(lc += v)); }
+  const c0 = c, yMax = Math.max(k === "r" && o.tiers ? o.tiers[4] : o.target, o.est, c + o.today, lmCum.length ? lmCum[lmCum.length - 1] : 0, 1) * 1.12;
   const x = (i) => m.l + (i + 0.5) * iw / D.totalDays, y = (v) => m.t + ih - v / yMax * ih;
   let g = niceTicks(yMax, 5).map((t) => `<line x1="${m.l}" x2="${W - m.r}" y1="${y(t)}" y2="${y(t)}" stroke="var(--grid)"/><text x="${m.l - 6}" y="${y(t) + 4}" text-anchor="end">${fq(t)}</text>`).join("");
   for (let i = 0; i < D.totalDays; i += (i === 0 ? 4 : 5)) g += `<text x="${x(i)}" y="${H - 8}" text-anchor="middle">${new Date(D.start.getTime() + i * dayMs).getDate()}</text>`;
@@ -1048,10 +1092,12 @@ function renderPace(rows) {
   const todayTxt = D.hasToday ? ` · MTD incl. today ${fq(c0 + o.today)}` : "";
   const paceLabel = k === "r"
     ? `T1 ${fq(o.target)}${o.tiers ? ` … T5 ${fq(o.tiers[4])}` : ""} · Est. ${isP(k) ? "end" : "month-end"} <tspan style="fill:var(--series-1);font-weight:600">${fq(o.est)} → ${o.hasTier ? TIER_LBL[o.zone] : "—"}</tspan> · index ${o.idx == null ? "—" : o.idx.toFixed(2)}${todayTxt}`
-    : `Target ${fq(o.target)} · Est. ${isP(k) ? "end" : "month-end"} <tspan style="fill:var(--series-1);font-weight:600">${fq(o.est)} (${pct(o.estAchv)})</tspan>${todayTxt}`;
+    : `Target ${fq(o.target)} · Est. ${isP(k) ? "end" : "month-end"} <tspan style="fill:var(--series-1);font-weight:600">${fq(o.est)} (${pct(o.estAchv)})</tspan>${isP(k) && o.idx != null ? ` · vs ${D.lm.monthName.slice(0, 3)} ${o.idx.toFixed(2)}×` : ""}${todayTxt}`;
   g += `<line x1="${x(-0.5)}" y1="${y(0)}" x2="${x(D.totalDays - 0.5)}" y2="${y(o.target)}" stroke="var(--target)" stroke-width="2" stroke-dasharray="5 4"/>
         ${k === "r" && o.tiers ? o.tiers.slice(1).map((tv, i) => `<line x1="${x(-0.5)}" y1="${y(0)}" x2="${x(D.totalDays - 0.5)}" y2="${y(tv)}" stroke="var(--target)" stroke-width="1" stroke-dasharray="2 4" opacity=".7"/>
           <text x="${x(D.totalDays - 0.5) + 2}" y="${y(tv) + 4}" style="font-size:10px">T${i + 2}</text>`).join("") + `<text x="${x(D.totalDays - 0.5) + 2}" y="${y(o.tiers[0]) + 4}" style="font-size:10px">T1</text>` : ""}
+        ${lmCum.length ? `<polyline points="${[[x(-0.5), y(0)], ...lmCum.map((v, i) => [x(i), y(v)])].map((p) => p.join(",")).join(" ")}" fill="none" stroke="var(--text-muted)" stroke-width="1.5" stroke-dasharray="4 3" opacity=".85"/>
+          <text x="${x(lmCum.length - 1) + 4}" y="${y(lmCum[lmCum.length - 1]) - 4}" style="font-size:10px" text-anchor="end">${D.lm.monthName.slice(0, 3)} ${fq(lmCum[lmCum.length - 1])}</text>` : ""}
         ${ph ? "" : `<text x="${m.l + 8}" y="${m.t + 14}" style="fill:var(--text-primary)">${paceLabel}</text>`}`;
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   if (ph) document.getElementById("paceNote").innerHTML = `<b>${paceLabel.replace(/<tspan[^>]*>/g, "").replace(/<\/tspan>/g, "")}</b> · ` + esc(document.getElementById("paceNote").textContent);
@@ -1082,7 +1128,8 @@ function renderPace(rows) {
     const lbl = new Date(D.start.getTime() + i * dayMs).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
     tipAt(box, `<div>${lbl}${i === D.doneDays && D.hasToday ? " (today, partial)" : ""}</div>
       ${act != null ? `<div>Actual cum. <b>${fq(act)}</b>${i < D.doneDays ? ` · day ${fq(perDay[i])}` : ""}</div>` : ""}
-      <div>Target pace <b>${fq(exp)}</b></div>${act != null ? `<div>vs pace <b>${act - exp >= 0 ? "+" : ""}${fq(act - exp)}</b></div>` : ""}`, p.px, p.py);
+      <div>Target pace <b>${fq(exp)}</b></div>${act != null ? `<div>vs pace <b>${act - exp >= 0 ? "+" : ""}${fq(act - exp)}</b></div>` : ""}
+      ${lmCum.length && i < lmCum.length ? `<div>Last month cum. (${new Date(D.lm.start.getTime() + i * dayMs).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}) <b>${fq(lmCum[i])}</b>${act != null && lmCum[i] ? ` · ${momHtml(act / lmCum[i] - 1)}` : ""}</div>` : ""}`, p.px, p.py);
   };
   svg.querySelector("#phit").onmouseleave = () => { cross.setAttribute("visibility", "hidden"); hideTip(box); };
 }
@@ -1150,13 +1197,15 @@ function coverHtml(cover, stock) {
 function renderReview(rows) {
   if (cardsOn()) renderCards(rows);
   if (state.prog === "r") return renderReviewRacing(rows);
-  const t = document.getElementById("revTable"), P = PROG[state.prog];
+  const t = document.getElementById("revTable"), P = PROG[state.prog], mom = isP();
   const top = topModels(rows.length ? rows : STORES);
+  // Pesta MoM cells: last month (same window), MTD vs last month's same days, index = estimate ÷ last month
+  const momCells = (o) => mom ? `<td class="bl">${fq(o.lm)}</td><td title="MTD vs ${D.lm.tdLabel}: ${fq(o.lmtd)}">${momHtml(o.mom)}</td><td>${idxHtml(o.idx)}</td>` : "";
   const expFrac = D.doneDays / D.totalDays;
   document.getElementById("reviewNote").innerHTML =
     `${P} · ${rows.length} stores. Click a group row to open or close it, a store row to focus the page on that store, a column to sort. ` +
     `<b>On track MTD</b> = MTD ≥ target × ${D.doneDays}/${D.totalDays}. <b>On track est.</b> = ${isP() && state.pm === 11 ? `estimate (MTD ÷ ${D.doneDays} days × ${D.totalDays})` : "month_est"} ≥ target.${state.prog === "pv" ? " Amounts in Rp (M = miliar, jt = juta); stock, cover and “vs gap” stay in units." : ""} <b>No sale / No trx</b> = no ${P} unit today / no transaction at all today. ` +
-    `<b>Top-5 OOS</b> = which of this view's 5 best sellers (${top.map(esc).join(", ") || "—"}) the store has zero stock of.`;
+    `${mom ? `<b>MoM</b> = vs the same window last month (${D.lm.label}): <b>MTD vs LM</b> compares MTD with ${D.lm.tdLabel}, <b>Index</b> = estimate ÷ last month (above 1 = growing). ` : ""}<b>Top-5 OOS</b> = which of this view's 5 best sellers (${top.map(esc).join(", ") || "—"}) the store has zero stock of.`;
   const cols = [
     ["name", "LOB / TSH / Store", "l", ""], ["n", "Stores", "", ""],
     ["target", "Target", "bl", P], ["mtd", "MTD", "", ""], ["achv", "Achv · status", "l", ""],
@@ -1164,6 +1213,7 @@ function renderReview(rows) {
     ["est", unitOf() === "Rp" ? "Rp" : "Units", "bl", isP() ? "Program-end est." : "Month-end est."], ["estAchv", "Achv", "", ""],
     ["gap", "Gap", "bl", "To close"], ["need", "Need/day", "", ""],
     ["onMtd", "MTD", "bl", "On track"], ["onEst", "Est.", "", ""],
+    ...(mom ? [["lm", unitOf() === "Rp" ? "Rp" : "Units", "bl", `MoM vs ${D.lm.label}`], ["mom", "MTD vs LM", "", ""], ["idx", "Index", "", ""]] : []),
     ["stock", "Units", "bl", "Store stock " + D.stockDate.slice(8) + "/" + D.stockDate.slice(5, 7)], ["cover", "Cover", "", ""], ["short", "vs gap", "", ""], ["oos", "Top-5 OOS", "l", ""]];
   t.tHead.innerHTML = `<tr>${cols.map(([k, l, c, grp]) => `<th data-k="${k}" class="${c}${grp ? " gstart" : ""}" ${state.sortKey === k ? `aria-sort="${state.sortDir === "asc" ? "ascending" : "descending"}"` : ""}><span class="grp">${grp || "&nbsp;"}</span>${l}</th>`).join("")}</tr>`;
 
@@ -1190,7 +1240,7 @@ function renderReview(rows) {
       <td class="bl">${fq(o.est)}</td><td>${estHtml({ target: o.target, onEst: o.est >= o.target, estAchv: o.estAchv })}</td>
       <td class="bl">${fq(o.gapAgg)}</td><td>${fd(o.gapAgg / D.remDays)}</td>
       <td class="bl"><b class="${o.onMtd === o.withT ? "s-good" : ""}">${o.onMtd}</b><span class="muted">/${o.withT}</span></td>
-      <td><b class="${o.onEst === o.withT ? "s-good" : ""}">${o.onEst}</b><span class="muted">/${o.withT}</span></td>
+      <td><b class="${o.onEst === o.withT ? "s-good" : ""}">${o.onEst}</b><span class="muted">/${o.withT}</span></td>${momCells(o)}
       <td class="bl">${fmt(o.stock)}</td><td>${coverHtml(o.cover, o.stock)}</td>
       <td class="${o.short ? "s-crit" : "muted"}" title="Stores whose stock is below their remaining gap">${o.short ? o.short + " short" : "0 short"}</td>
       <td class="l ${oos ? "oos" : "muted"}">${oos ? oos + " store" + (oos === 1 ? "" : "s") : "—"}</td></tr>`;
@@ -1209,7 +1259,7 @@ function renderReview(rows) {
       <td class="bl">${fq(m.est)}</td><td>${estHtml(m)}</td>
       <td class="bl">${fq(m.gap)}</td><td>${has ? fd(m.need) : "—"}</td>
       <td class="bl">${has ? (m.onMtd ? `<span class="s-good">✓</span>` : `<span class="s-crit">✗</span>`) : "—"}</td>
-      <td>${has ? (m.onEst ? `<span class="s-good">✓</span>` : `<span class="s-crit">✗</span>`) : "—"}</td>
+      <td>${has ? (m.onEst ? `<span class="s-good">✓</span>` : `<span class="s-crit">✗</span>`) : "—"}</td>${momCells(m)}
       <td class="bl">${fmt(m.stock)}</td><td>${coverHtml(m.cover, m.stock)}</td><td>${cover}</td>
       <td class="l ${oos.length ? "oos" : "muted"}" title="${esc(oos.join(", "))}">${oos.length ? esc(oos.slice(0, 3).join(", ")) + (oos.length > 3 ? ` +${oos.length - 3}` : "") : "—"}</td></tr>`;
   };
@@ -1233,7 +1283,7 @@ function renderReview(rows) {
   const oosAll = rows.filter((s) => oosOf(s, top).length).length;
   t.tFoot.innerHTML = `<tr><td class="l">Total</td><td>${fmt(o.n)}</td><td class="bl">${fq(o.target)}</td><td>${fq(o.mtd)}</td><td class="l">${achvCell(o.achv, o.pace, o.target > 0)}</td><td class="bl">${D.hasToday ? fq(o.today) : "—"}</td><td>${pct(o.achvT)}</td><td>${D.hasToday ? fmt(o.inactive) : "—"}</td>
     <td class="bl">${fq(o.est)}</td><td>${pct(o.estAchv)}</td><td class="bl">${fq(o.gapAgg)}</td><td>${fd(o.gapAgg / D.remDays)}</td>
-    <td class="bl">${o.onMtd}/${o.withT}</td><td>${o.onEst}/${o.withT}</td>
+    <td class="bl">${o.onMtd}/${o.withT}</td><td>${o.onEst}/${o.withT}</td>${momCells(o)}
     <td class="bl">${fmt(o.stock)}</td><td>${o.cover == null || !isFinite(o.cover) ? "—" : Math.floor(o.cover) + "d"}</td><td>${o.short} short</td><td class="l">${oosAll} stores</td></tr>`;
 }
 
@@ -1372,7 +1422,7 @@ function renderBreakdown(rows) {
   rows.forEach((s) => { const k = keys.map(([kk]) => s[kk]).join("\u0001"); (by.get(k) || by.set(k, []).get(k)).push(s); });
   const grp = (ss) => {
     const a = sumMetrics(ss, K1), b = K2 ? sumMetrics(ss, K2) : a;
-    return { ss, a, b, n: ss.length, achv_all: a.achv, achv_a: b.achv, est_all: a.estAchv, est_a: b.estAchv, mtd_all: a.mtd, mtd_a: b.mtd,
+    return { ss, a, b, n: ss.length, idx_all: a.idx ?? -1, idx_a: b.idx ?? -1, mom_all: a.mom ?? -9, mom_a: b.mom ?? -9, achv_all: a.achv, achv_a: b.achv, est_all: a.estAchv, est_a: b.estAchv, mtd_all: a.mtd, mtd_a: b.mtd,
              tgt_all: a.target, tgt_a: b.target, today_all: a.today, today_a: b.today, on_all: a.onMtd, on_a: b.onMtd, inact: a.inactive, stock: a.stock, stock_a: b.stock };
   };
   let groups = [...by].map(([k, ss]) => ({ ...grp(ss), labels: keys.map(([kk]) => ss[0][kk]), name: ss[0][last] }));
@@ -1381,19 +1431,19 @@ function renderBreakdown(rows) {
   groups.sort((x, y) => (keys.length > 1 ? x.labels[0].localeCompare(y.labels[0]) : 0)
     || ((typeof val(x) === "string" ? val(x).localeCompare(val(y)) : val(x) - val(y)) * dir));
   const tot = grp(rows), expFrac = D.doneDays / D.totalDays;
-  document.getElementById("brkNote").innerHTML = `${rows.length} stores in the current filter · time gone ${pct(expFrac)} · On track = stores with MTD ≥ target × ${D.doneDays}/${D.totalDays} (same as estimate ≥ target). Click a row to filter the page to it, click a column to sort.`;
+  document.getElementById("brkNote").innerHTML = `${rows.length} stores in the current filter · time gone ${pct(expFrac)} · On track = stores with MTD ≥ target × ${D.doneDays}/${D.totalDays} (same as estimate ≥ target).${pesta ? ` <b>MTD vs LM</b> = MTD vs last month's same days (${D.lm.tdLabel}); <b>Index</b> = estimate ÷ last month (${D.lm.label}), above 1 = growing.` : ""} Click a row to filter the page to it, click a column to sort.`;
   const th = (k, l, c = "", g = "") => `<th data-k="${k}" class="${c}${g ? " gstart" : ""}" ${state.bSort === k ? `aria-sort="${state.bDir === "asc" ? "ascending" : "descending"}"` : ""}><span class="grp">${g || "&nbsp;"}</span>${l}</th>`;
   t.tHead.innerHTML = `<tr>${keys.map(([, l], i) => th(i === keys.length - 1 ? "name" : "", l, "l")).join("")}${th("n", "Stores")}
-    ${th("tgt_all", "Target", "bl", G1)}${th("mtd_all", "MTD")}${th("achv_all", "Achv", "l")}${th("today_all", "Today")}${th("est_all", "Est. achv")}${th("on_all", "On track")}
-    ${K2 ? `${th("tgt_a", "Target", "bl", G2)}${th("mtd_a", "MTD")}${th("achv_a", "Achv", "l")}${th("today_a", "Today")}${th("est_a", "Est. achv")}${th("on_a", "On track")}` : ""}
+    ${th("tgt_all", "Target", "bl", G1)}${th("mtd_all", "MTD")}${th("achv_all", "Achv", "l")}${th("today_all", "Today")}${th("est_all", "Est. achv")}${th("on_all", "On track")}${pesta ? th("mom_all", "MTD vs LM") + th("idx_all", "Index") : ""}
+    ${K2 ? `${th("tgt_a", "Target", "bl", G2)}${th("mtd_a", "MTD")}${th("achv_a", "Achv", "l")}${th("today_a", "Today")}${th("est_a", "Est. achv")}${th("on_a", "On track")}${th("mom_a", "MTD vs LM")}${th("idx_a", "Index")}` : ""}
     ${th("inact", "No sale", "bl", "Today")}${th("stock", "Units", "bl", "Store stock")}</tr>`;
   const cells = (g) => {
     const a = g.a, b = g.b;
     const on = (o) => `<b class="${o.onMtd === o.withT && o.withT ? "s-good" : ""}">${o.onMtd}</b><span class="muted">/${o.withT}</span>`;
     const est = (o) => estHtml({ target: o.target, onEst: o.est >= o.target, estAchv: o.estAchv });
     return `<td>${fmt(g.n)}</td>
-      <td class="bl">${fq(a.target, K1)}</td><td>${fq(a.mtd, K1)}</td><td class="l">${achvCell(a.achv, a.pace, a.target > 0)}</td><td class="${a.today ? "" : "muted"}">${D.hasToday ? fq(a.today, K1) : "—"}</td><td>${est(a)}</td><td>${on(a)}</td>
-      ${K2 ? `<td class="bl">${fq(b.target, K2)}</td><td>${fq(b.mtd, K2)}</td><td class="l">${achvCell(b.achv, b.pace, b.target > 0)}</td><td class="${b.today ? "" : "muted"}">${D.hasToday ? fq(b.today, K2) : "—"}</td><td>${est(b)}</td><td>${on(b)}</td>` : ""}
+      <td class="bl">${fq(a.target, K1)}</td><td>${fq(a.mtd, K1)}</td><td class="l">${achvCell(a.achv, a.pace, a.target > 0)}</td><td class="${a.today ? "" : "muted"}">${D.hasToday ? fq(a.today, K1) : "—"}</td><td>${est(a)}</td><td>${on(a)}</td>${pesta ? `<td>${momHtml(a.mom)}</td><td>${idxHtml(a.idx)}</td>` : ""}
+      ${K2 ? `<td class="bl">${fq(b.target, K2)}</td><td>${fq(b.mtd, K2)}</td><td class="l">${achvCell(b.achv, b.pace, b.target > 0)}</td><td class="${b.today ? "" : "muted"}">${D.hasToday ? fq(b.today, K2) : "—"}</td><td>${est(b)}</td><td>${on(b)}</td><td>${momHtml(b.mom)}</td><td>${idxHtml(b.idx)}</td>` : ""}
       <td class="bl ${a.inactive ? "s-crit" : "muted"}">${D.hasToday ? fmt(a.inactive) : "—"}</td><td class="bl">${fmt(a.stock)}</td>`;
   };
   const filt = (g) => {
@@ -1586,13 +1636,16 @@ function storeCsv(rows) {
     return [n(m.target), n(m.mtd), pc(m.achv), statusOf(m.pace, m.target > 0)[1], D.hasToday ? n(m.today) : "", n(m.tot),
       n(m.est), pc(m.estAchv), m.target ? (m.onEst ? "Yes" : "No") : "", n(m.gap), m.target ? d(m.need) : ""];
   };
+  // Pesta MoM: same window last month, its first N days (N = completed days now), MTD vs those days, estimate ÷ last month
+  const momHead = (lbl, rp = "") => [`Last month${lbl}${rp} (${D.lm.label})`, `LM to date${lbl}${rp} (${D.lm.tdLabel})`, `MTD vs LM to date${lbl}`, `Index est. ÷ LM${lbl}`, `Growing${lbl}`];
+  const momRow = (m) => [r0(m.lm), r0(m.lmtd), m.mom == null ? "" : Math.round(m.mom * 100) + "%", m.idx == null ? "new" : m.idx.toFixed(2), m.idx == null ? "" : m.grow ? "Yes" : "No"];
   const base = ["Site", "Store", "Business unit", "Channel", "LOB", "TSH"];
   const head = racing
     ? [...base, "Tier 1", "Tier 2", "Tier 3", "Tier 4", "Tier 5", "MTD S+Z", "Today", "MTD + today", "Est. month-end", "Tier (est.)",
        "Next tier target", "Gap to next tier", "Need per day (next)", "Gap to Tier 5", "Need per day (T5)", "Last month S+Z", "Growth index", "Growing",
        "Store stock", "Cover days", "Sale today"]
     : pesta
-      ? [...base, ...blk(" qty"), ...blk(" value", " (Rp)"), "Store stock", "Cover days", "Stock vs gap (qty)", "Sale today"]
+      ? [...base, ...blk(" qty"), ...momHead(" qty"), ...blk(" value", " (Rp)"), ...momHead(" value", " (Rp)"), "Store stock", "Cover days", "Stock vs gap (qty)", "Sale today"]
       : [...base, ...blk(""), "Store stock", "Cover days", "Stock vs gap", "Sale today"];
   const lines = [head.join(",")];
   [...rows].sort((a, b) => a.lob.localeCompare(b.lob) || a.tsh.localeCompare(b.tsh) || a.name.localeCompare(b.name)).forEach((s) => {
@@ -1606,7 +1659,7 @@ function storeCsv(rows) {
         r0(m.stock), cov(m.cover), todayTxt(m, s)];
     } else if (pesta) {
       const mq = metrics(s, "p"), mv = metrics(s, "pv");
-      row = [...info, ...blkRow(mq, false), ...blkRow(mv, true), r0(mq.stock), cov(mq.cover), vsGap(mq), todayTxt(mq, s)];
+      row = [...info, ...blkRow(mq, false), ...momRow(mq), ...blkRow(mv, true), ...momRow(mv), r0(mq.stock), cov(mq.cover), vsGap(mq), todayTxt(mq, s)];
     } else {
       const m = metrics(s, k);
       row = [...info, ...blkRow(m, false), r0(m.stock), cov(m.cover), vsGap(m), todayTxt(m, s)];

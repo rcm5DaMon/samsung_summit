@@ -8,7 +8,6 @@ It works the same way as `sbd_vivo` and `ip18-vs-ip17`.
 
 | File | What it is |
 |---|---|
-| `index.html` | Menu page linking the four dashboards |
 | `dashboard.html` | The dashboard template (no external libraries); built into summit / aseries / racing / pesta .html |
 | `data/<page>.json` | The imported extract, one file per dashboard |
 | `scripts/split_data.py` | Splits the query result into the four data files |
@@ -107,7 +106,7 @@ Anyone with the URL can see store names and figures.
 
 | Link | Shows | Data file |
 |---|---|---|
-| `index.html` | menu with the four dashboards (no data) | – |
+| `…/samsung_summit/` (index) | opens Summit Device directly (set `HOME` in `scripts/build_pages.py`) | `data/summit.json` |
 | `summit.html` | Summit Device (Samsung Device excl. Tablet) | `data/<page>.json` |
 | `aseries.html` | A Series | `data/aseries.json` |
 | `racing.html` | Racing S+Z (tiers, growth MoM) | `data/racing.json` |
@@ -131,5 +130,9 @@ Anyone with the URL can see store names and figures.
 - **Qty / Value (Rp):** qty MTD = `SUM_quantity`; value MTD = `SUM_total_nett_amount_with_tax`. Today (POS) = `sales_daily`
   PAID `Quantity` / `Total Amount`.
 - **Estimate:** November = MTD ÷ days passed × 15; December = `SUM_month_est_quantity` / `SUM_month_est_nett_with_tax`.
+- **MoM vs last month** (Pesta only): compared with the same window one month earlier — 16–30 Nov vs **16–30 Oct**,
+  December vs **1–30 Nov**. **Index** = estimate ÷ last month (above 1 = growing, like Racing); **MTD vs LM** = MTD vs the
+  same number of completed days last month (e.g. 1–4 Dec vs 1–4 Nov). Shown for qty and value on the cards, the pace chart
+  (grey dashed line = last month), the breakdown and review tables, and in the Store list CSV.
 - Value amounts show as **M** (miliar) and **jt** (juta). Stock, cover and "stock vs gap" always stay in units.
 - Dates live in `sql/import.sql` (`pp` = Pesta windows); change them there if the program dates move.
