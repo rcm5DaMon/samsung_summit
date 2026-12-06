@@ -12,14 +12,20 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PAGES = ("summit", "aseries", "racing", "pesta")
-HOME = "summit"            # the dashboard the main link (…/samsung_summit/) opens
+# Dashboards that are published and shown as tabs. The others are not built (their data is still refreshed),
+# so to bring one back just add it here, e.g. ACTIVE = ("summit", "aseries", "racing", "pesta").
+ACTIVE = ("pesta",)
+HOME = "pesta"             # the dashboard the main link (…/samsung_summit/) opens; must be in ACTIVE
 
 out = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "_site")
 (out / "data").mkdir(parents=True, exist_ok=True)
 tpl = (ROOT / "dashboard.html").read_text(encoding="utf-8")
 assert '"__PAGE__"' in tpl, "dashboard.html must contain the __PAGE__ placeholder"
-for page in PAGES:
-    (out / f"{page}.html").write_text(tpl.replace('"__PAGE__"', f'"{page}"'), encoding="utf-8")
+assert HOME in ACTIVE and all(p in PAGES for p in ACTIVE), "HOME must be one of ACTIVE, and ACTIVE only known pages"
+nav = ",".join(f'"{p}"' for p in ACTIVE)
+for page in ACTIVE:
+    html = tpl.replace('"__PAGE__"', f'"{page}"').replace('["__ACTIVE__"]', f"[{nav}]")
+    (out / f"{page}.html").write_text(html, encoding="utf-8")
     shutil.copy(ROOT / "data" / f"{page}.json", out / "data" / f"{page}.json")
 shutil.copy(out / f"{HOME}.html", out / "index.html")
-print(f"Built {len(PAGES)} dashboard pages into {out} (index.html = {HOME})")
+print(f"Built {len(ACTIVE)} dashboard page(s) {ACTIVE} into {out} (index.html = {HOME})")
