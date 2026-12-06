@@ -9,6 +9,8 @@
 --                   qty = SUM_quantity, value = SUM_total_nett_amount_with_tax; Dec estimate = SUM_month_est_quantity /
 --                   SUM_month_est_nett_with_tax; Nov estimate is computed in the page: MTD / days passed x 15.
 --                   Today (POS, sales_daily PAID): Quantity and `Total Amount`.
+--                   MoM: pdaily also carries the month before each window (16 Oct - 15 Nov), so the page can compare
+--                   each Pesta window with the same window one month earlier.
 -- Store list = every store in the three target files (site codes are TRIMmed: the Racing file has ' F285')
 --   PLUS every ACTIVE store in master_store_r5 (STATUS = 'Active') in BU_CATEGORY 1MULTIBRAND / 5JB / 6OS / 3NASA, even with no sales
 --   PLUS every Region 5 site that sold SAMSUNG Device this month, last month or today and can sell Samsung:
@@ -133,7 +135,7 @@ sales AS (
 -- Pesta Akhir Tahun: all Samsung Device (incl. Tablet), 16 Nov - 31 Dec, qty + value (nett with tax) + month estimates
 psales AS (
   SELECT d, site, cat, model, variant, SUM(q) AS q, SUM(v) AS v, SUM(est) AS eq, SUM(ev) AS ev
-  FROM svs, pp WHERE line = 'sales' AND d BETWEEN pp.ns AND pp.de AND site IN (SELECT site FROM stores)
+  FROM svs, pp WHERE line = 'sales' AND d BETWEEN DATE_SUB(pp.ns, INTERVAL 1 MONTH) AND pp.de AND site IN (SELECT site FROM stores)
   GROUP BY ALL
 ),
 pdaily AS (SELECT d, site, SUM(q) AS q, SUM(v) AS v FROM psales GROUP BY d, site),
@@ -204,7 +206,7 @@ mix AS (
     SELECT site, cat, model, variant, q AS mtd, 0 AS tod, 0 AS stock, est, 0 AS p11, 0 AS p12, 0 AS e12 FROM sales
     UNION ALL SELECT site, cat, model, variant, 0, CAST(units AS INT64), 0, 0, 0, 0, 0 FROM today
     UNION ALL SELECT site, cat, model, variant, 0, 0, q, 0, 0, 0, 0 FROM stk WHERE line = 'stock'
-    UNION ALL SELECT site, cat, model, variant, 0, 0, 0, 0, IF(d <= pp.ne, q, 0), IF(d >= pp.ds, q, 0), IF(d >= pp.ds, eq, 0) FROM psales, pp)
+    UNION ALL SELECT site, cat, model, variant, 0, 0, 0, 0, IF(d BETWEEN pp.ns AND pp.ne, q, 0), IF(d >= pp.ds, q, 0), IF(d >= pp.ds, eq, 0) FROM psales, pp)
   GROUP BY site, cat, model, variant
 )
 
@@ -235,7 +237,8 @@ SELECT TO_JSON_STRING(STRUCT(
   ARRAY(SELECT CONCAT(site, '|', cat, '|', model, '|', variant, '|', CAST(mtd AS STRING), '|', CAST(tod AS STRING), '|', CAST(stock AS STRING), '|', CAST(ROUND(est, 1) AS STRING),
                       '|', CAST(p11 AS STRING), '|', CAST(p12 AS STRING), '|', CAST(ROUND(e12, 1) AS STRING))
         FROM mix WHERE mtd <> 0 OR tod <> 0 OR stock <> 0 OR p11 <> 0 OR p12 <> 0 ORDER BY site, cat, model, variant) AS mix,
-  -- Pesta: yyyymmdd|site|units|value (nett with tax, Rp)   all Samsung Device incl. Tablet, 16 Nov - 31 Dec, completed days
+  -- Pesta: yyyymmdd|site|units|value (nett with tax, Rp)   all Samsung Device incl. Tablet, 16 Oct - 31 Dec, completed days
+  --   (16 Oct - 15 Nov = last month, for MoM)
   ARRAY(SELECT CONCAT(FORMAT_DATE('%Y%m%d', d), '|', site, '|', CAST(q AS STRING), '|', CAST(CAST(ROUND(v) AS INT64) AS STRING))
         FROM pdaily WHERE q <> 0 OR v <> 0 ORDER BY d, site) AS pdaily,
   -- Pesta: site|December month est units|December month est value
