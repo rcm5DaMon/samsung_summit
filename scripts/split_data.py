@@ -1,8 +1,8 @@
 """Split the single import-query result into one data file per dashboard page.
 
 Each page only gets its own target and sales data:
-  data/summit.json   Summit Device (Samsung Device excl. Tablet): November qty, December SRP value
-  data/aseries.json  A Series
+  data/summit.json   Summit Device (all Samsung Device incl. Tablet): November qty, December SRP value
+  data/aseries.json  Additional target: November A Series units, December S + Z Series units
   data/racing.json   Racing (S+Z, tiers, last month)
   data/pesta.json    Pesta Akhir Tahun (all Samsung Device incl. Tablet, qty + value, 16-30 Nov and December)
 
@@ -18,10 +18,11 @@ import sys
 PAGES = ("summit", "aseries", "racing", "pesta")
 # targets columns: 0 site 1 name 2 bu 3 lob 4 tsh 5 ch 6 td 7 ta 8-12 r1..r5 13 in_s 14 in_a 15 in_r 16 seller
 #                  17 pq11 18 pv11 19 pq12 20 pv12 21 in_p 22 Summit December target value (SRP)
-NCOL = 23
-KEEP_T = {"summit": {6, 13, 22}, "aseries": {7, 14}, "racing": {8, 9, 10, 11, 12, 15}, "pesta": {17, 18, 19, 20, 21}}
+#                  23 Additional December target (S+Z units)   (col 7 = Additional November target, A Series units)
+NCOL = 24
+KEEP_T = {"summit": {6, 13, 22}, "aseries": {7, 14, 23}, "racing": {8, 9, 10, 11, 12, 15}, "pesta": {17, 18, 19, 20, 21}}
 FLAG = {"summit": 13, "aseries": 14, "racing": 15, "pesta": 21}
-CATS = {"summit": set("ASZX"), "aseries": {"A"}, "racing": {"S", "Z"}, "pesta": set("ASZTX")}
+CATS = {"summit": set("ASZTX"), "aseries": {"A", "S", "Z"}, "racing": {"S", "Z"}, "pesta": set("ASZTX")}
 DAILY_COL = {"summit": 2, "aseries": 3, "racing": 4}       # daily: yyyymmdd|site|q_all|q_a|q_r
 EST_COL = {"summit": 1, "aseries": 2, "racing": 3}         # est: site|e_all|e_a|e_r
 
@@ -75,8 +76,8 @@ def split(data):
             if page == "pesta":
                 c[4], c[7] = "0", "0"
                 keep = any(_num(c[k]) != 0 for k in (5, 6, 8, 9))
-            elif page == "summit":
-                # Summit keeps December units (p12) and the December month estimate (e12) for the December view
+            elif page in ("summit", "aseries"):
+                # Summit / Additional keep December units (p12) and the December month estimate (e12) for the December view
                 c[8] = "0"
                 keep = any(_num(c[k]) != 0 for k in (4, 5, 6, 9))
             else:
@@ -87,6 +88,9 @@ def split(data):
         d["mix"] = mix
 
         d["lm"] = [r for r in data.get("lm", []) if r.split("|")[0] in sites] if page == "racing" else []
+        if page == "aseries":
+            # Additional December: S + Z Series units per day
+            d["adaily"] = [r for r in data.get("adaily", []) if r.split("|")[1] in sites]
         if page == "summit":
             # December: SRP value per day (sales_all_retail price_qty) and today's POS SRP value
             d["srp_asof"] = data.get("srp_asof")

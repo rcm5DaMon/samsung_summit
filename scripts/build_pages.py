@@ -14,7 +14,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 PAGES = ("summit", "aseries", "racing", "pesta")
 # Dashboards that are published and shown as tabs. The others are not built (their data is still refreshed),
 # so to bring one back just add it here, e.g. ACTIVE = ("summit", "aseries", "racing", "pesta").
-ACTIVE = ("summit", "pesta")
+ACTIVE = ("summit", "aseries", "pesta")
 HOME = "pesta"             # the dashboard the main link (…/samsung_summit/) opens; must be in ACTIVE
 
 out = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "_site")
