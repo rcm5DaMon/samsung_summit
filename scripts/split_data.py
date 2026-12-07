@@ -1,7 +1,7 @@
 """Split the single import-query result into one data file per dashboard page.
 
 Each page only gets its own target and sales data:
-  data/summit.json   Summit Device (Samsung Device excl. Tablet)
+  data/summit.json   Summit Device (Samsung Device excl. Tablet): November qty, December SRP value
   data/aseries.json  A Series
   data/racing.json   Racing (S+Z, tiers, last month)
   data/pesta.json    Pesta Akhir Tahun (all Samsung Device incl. Tablet, qty + value, 16-30 Nov and December)
@@ -17,8 +17,9 @@ import sys
 
 PAGES = ("summit", "aseries", "racing", "pesta")
 # targets columns: 0 site 1 name 2 bu 3 lob 4 tsh 5 ch 6 td 7 ta 8-12 r1..r5 13 in_s 14 in_a 15 in_r 16 seller
-#                  17 pq11 18 pv11 19 pq12 20 pv12 21 in_p
-KEEP_T = {"summit": {6, 13}, "aseries": {7, 14}, "racing": {8, 9, 10, 11, 12, 15}, "pesta": {17, 18, 19, 20, 21}}
+#                  17 pq11 18 pv11 19 pq12 20 pv12 21 in_p 22 Summit December target value (SRP)
+NCOL = 23
+KEEP_T = {"summit": {6, 13, 22}, "aseries": {7, 14}, "racing": {8, 9, 10, 11, 12, 15}, "pesta": {17, 18, 19, 20, 21}}
 FLAG = {"summit": 13, "aseries": 14, "racing": 15, "pesta": 21}
 CATS = {"summit": set("ASZX"), "aseries": {"A"}, "racing": {"S", "Z"}, "pesta": set("ASZTX")}
 DAILY_COL = {"summit": 2, "aseries": 3, "racing": 4}       # daily: yyyymmdd|site|q_all|q_a|q_r
@@ -36,7 +37,7 @@ def split(data):
     out = {}
     for page in PAGES:
         d = {k: data.get(k) for k in ("period_start", "period_end", "sales_asof", "stock_date", "today_date",
-                                         "today_last_time", "refreshed_at")}
+                                         "today_last_time", "refreshed_at", "pesta_periods")}
         d["page"] = page
         cats = CATS[page]
 
@@ -44,10 +45,10 @@ def split(data):
         rows = []
         for r in data["targets"]:
             c = r.split("|")
-            c += ["0"] * (22 - len(c))
+            c += ["0"] * (NCOL - len(c))
             if c[FLAG[page]] != "1" and c[16] != "1":
                 continue
-            for i in range(6, 22):
+            for i in range(6, NCOL):
                 if i != 16 and i not in KEEP_T[page]:
                     c[i] = "0"
             rows.append("|".join(c))
@@ -74,6 +75,10 @@ def split(data):
             if page == "pesta":
                 c[4], c[7] = "0", "0"
                 keep = any(_num(c[k]) != 0 for k in (5, 6, 8, 9))
+            elif page == "summit":
+                # Summit keeps December units (p12) and the December month estimate (e12) for the December view
+                c[8] = "0"
+                keep = any(_num(c[k]) != 0 for k in (4, 5, 6, 9))
             else:
                 c[8], c[9], c[10] = "0", "0", "0"
                 keep = any(_num(c[k]) != 0 for k in (4, 5, 6))
@@ -82,8 +87,12 @@ def split(data):
         d["mix"] = mix
 
         d["lm"] = [r for r in data.get("lm", []) if r.split("|")[0] in sites] if page == "racing" else []
+        if page == "summit":
+            # December: SRP value per day (sales_all_retail price_qty) and today's POS SRP value
+            d["srp_asof"] = data.get("srp_asof")
+            d["sdaily"] = [r for r in data.get("sdaily", []) if r.split("|")[1] in sites]
+            d["stoday"] = [r for r in data.get("stoday", []) if r.split("|")[0] in sites]
         if page == "pesta":
-            d["pesta_periods"] = data.get("pesta_periods")
             d["pdaily"] = [r for r in data.get("pdaily", []) if r.split("|")[1] in sites]
             d["pest"] = [r for r in data.get("pest", []) if r.split("|")[0] in sites]
             d["ptoday"] = [r for r in data.get("ptoday", []) if r.split("|")[0] in sites]

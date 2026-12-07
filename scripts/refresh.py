@@ -16,7 +16,7 @@ from google.cloud import bigquery
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PROJECT = os.environ.get("BQ_PROJECT", "e-smart-433113")
-MAX_GB = float(os.environ.get("MAX_GB", "1"))  # safety cap: refuse to run if the scan is bigger than this
+MAX_GB = float(os.environ.get("MAX_GB", "2"))  # safety cap: refuse to run if the scan is bigger than this
 
 sql = (ROOT / "sql" / "import.sql").read_text(encoding="utf-8")
 client = bigquery.Client(project=PROJECT, location="asia-southeast2")
