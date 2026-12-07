@@ -114,6 +114,9 @@ Anyone with the URL can see store names and figures.
 
 - Still **one BigQuery query** per refresh; `scripts/split_data.py` cuts the result into the four data files, so each
   page only carries its own targets and sales.
+- **Currently published: Summit Device and Pesta Akhir Tahun** (`ACTIVE = ("summit", "pesta")`, `HOME = "pesta"` in
+  `scripts/build_pages.py`). A Series and Racing are not built, but their data still refreshes; add them to `ACTIVE` to show them.
+  With one dashboard the tab bar is hidden.
 - The four pages are built from one template, **`dashboard.html`**, by `scripts/build_pages.py` in the deploy job.
   To change the dashboard, edit `dashboard.html` only. To test locally: `dashboard.html?page=racing`.
 - Each page has the tab bar **Summit Device · A Series · Racing · S+Z · Pesta Akhir Tahun**; the tabs are links to the
@@ -136,3 +139,17 @@ Anyone with the URL can see store names and figures.
   (grey dashed line = last month), the breakdown and review tables, and in the Store list CSV.
 - Value amounts show as **M** (miliar) and **jt** (juta). Stock, cover and "stock vs gap" always stay in units.
 - Dates live in `sql/import.sql` (`pp` = Pesta windows); change them there if the program dates move.
+
+## Summit Device (target table `master_data.target_samsung_summit`)
+
+Month switch **November · qty | December · value (SRP)**; each month shows only its own measure. Products: Samsung Device
+**excluding Tablet**, every site that sells (same store list as the other dashboards).
+
+| Month | Target | Achievement | Estimate | Today |
+|---|---|---|---|---|
+| November | `target_qty` | units, `sales_vs_stock` SUM_quantity (same as `sales_all_retail` quantity) | month_est | – (month finished) |
+| December | `target_value` | SRP value = `sales_all_retail.price_qty` (= POS price × quantity) | MTD ÷ days passed × 31 | `sales_daily` Price × Quantity (PAID) |
+
+December amounts show in Rp (M = miliar, jt = juta). Stock and cover stay in units (cover uses the December unit estimate);
+there is no "stock vs gap" in December because the target is in value. Reading `sales_all_retail` adds about 0.47 GB per
+refresh (total ≈ 0.8 GB); the safety cap `MAX_GB` in `scripts/refresh.py` is 2.
