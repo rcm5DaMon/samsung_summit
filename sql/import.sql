@@ -2,10 +2,12 @@
 -- Returns ONE row with ONE column `j` (compact JSON). Rows inside are "|"-delimited strings.
 -- Summit has two targets per store:
 --   Summit Device : master_data.target_samsung_summit (month, year, site_code, target_qty, target_value)
---                   November = target_qty  vs SAMSUNG Device excl. Tablet units (sales_vs_stock SUM_quantity)
---                   December = target_value vs SAMSUNG Device excl. Tablet SRP value = sales_all_retail price_qty
+--                   November = target_qty  vs all SAMSUNG Device units incl. Tablet (sales_vs_stock SUM_quantity)
+--                   December = target_value vs all SAMSUNG Device incl. Tablet, SRP value = sales_all_retail price_qty
 --                              (= POS price x quantity); today = sales_daily Price x Quantity (PAID)
---   A Series      : master_data.target_aseries_samsung.target_Aseries = SAMSUNG Device, Detail_Cat = 'A SERIES' qty
+--   Additional    : master_data.target_additional_samsung.target_additional (qty)
+--                   November = SAMSUNG Device, Detail_Cat = 'A SERIES' units
+--                   December = SAMSUNG Device, Detail_Cat in 'S SERIES' / 'Z SERIES' units (estimate = SUM_month_est_quantity)
 --   Racing        : master_data.target_racing_samsung, 5 tiers per store = SAMSUNG Device, Detail_Cat in S SERIES / Z SERIES qty
 --   Pesta Akhir Tahun : master_data.target_samsung_pesta_akhir_tahun, target_qty + target_value per store per month
 --                   = ALL SAMSUNG Device (incl. Tablet). Program window: 16-30 Nov 2026 (15 days) and 1-31 Dec 2026.
@@ -34,9 +36,12 @@ t_sum AS (
   GROUP BY 1
 ),
 t_a AS (
-  SELECT TRIM(site_code) AS site, SUM(target_Aseries) AS ta
-  FROM `e-smart-433113.master_data.target_aseries_samsung`, p
-  WHERE year = EXTRACT(YEAR FROM p.s) AND month = EXTRACT(MONTH FROM p.s)
+  -- Additional target: November = A Series units, December = S + Z Series units
+  SELECT TRIM(site_code) AS site,
+         SUM(IF(month = EXTRACT(MONTH FROM p.s), target_additional, 0)) AS ta,
+         SUM(IF(month = EXTRACT(MONTH FROM pp.ds), target_additional, 0)) AS ta12
+  FROM `e-smart-433113.master_data.target_additional_samsung`, p, pp
+  WHERE year = EXTRACT(YEAR FROM p.s) AND month IN (EXTRACT(MONTH FROM p.s), EXTRACT(MONTH FROM pp.ds))
   GROUP BY 1
 ),
 t_r AS (
@@ -56,7 +61,7 @@ t_p AS (
   GROUP BY 1
 ),
 tgt AS (
-  SELECT site, IFNULL(td, 0) AS td, IFNULL(sv12, 0) AS sv12, IFNULL(ta, 0) AS ta,
+  SELECT site, IFNULL(td, 0) AS td, IFNULL(sv12, 0) AS sv12, IFNULL(ta, 0) AS ta, IFNULL(ta12, 0) AS ta12,
          IFNULL(pq11, 0) AS pq11, IFNULL(pv11, 0) AS pv11, IFNULL(pq12, 0) AS pq12, IFNULL(pv12, 0) AS pv12, IF(t_p.site IS NULL, 0, 1) AS in_p,
          -- in-file flags: 1 = store is in that target file (a store can be in Racing only, or have 0 targets)
          IF(t_sum.site IS NULL, 0, 1) AS in_s, IF(t_a.site IS NULL, 0, 1) AS in_a, IF(t_r.site IS NULL, 0, 1) AS in_r,
@@ -126,7 +131,7 @@ in_scope AS (SELECT site FROM sellers UNION DISTINCT SELECT site FROM active),
 -- the dashboard's store list: target-file stores + active Samsung-BU stores + Samsung sellers
 -- (seller = 1 when the store is in scope for every view: sold Samsung Device in the window, or is an active Samsung-BU store)
 stores AS (
-  SELECT site, IFNULL(td, 0) AS td, IFNULL(sv12, 0) AS sv12, IFNULL(ta, 0) AS ta, IFNULL(in_s, 0) AS in_s, IFNULL(in_a, 0) AS in_a, IFNULL(in_r, 0) AS in_r,
+  SELECT site, IFNULL(td, 0) AS td, IFNULL(sv12, 0) AS sv12, IFNULL(ta, 0) AS ta, IFNULL(ta12, 0) AS ta12, IFNULL(in_s, 0) AS in_s, IFNULL(in_a, 0) AS in_a, IFNULL(in_r, 0) AS in_r,
          IFNULL(pq11, 0) AS pq11, IFNULL(pv11, 0) AS pv11, IFNULL(pq12, 0) AS pq12, IFNULL(pv12, 0) AS pv12, IFNULL(in_p, 0) AS in_p,
          IFNULL(r1, 0) AS r1, IFNULL(r2, 0) AS r2, IFNULL(r3, 0) AS r3, IFNULL(r4, 0) AS r4, IFNULL(r5, 0) AS r5,
          IF(in_scope.site IS NULL, 0, 1) AS seller
@@ -146,6 +151,8 @@ psales AS (
   GROUP BY ALL
 ),
 pdaily AS (SELECT d, site, SUM(q) AS q, SUM(v) AS v FROM psales GROUP BY d, site),
+-- Additional December: S + Z Series units per day
+adaily AS (SELECT d, site, SUM(q) AS q FROM psales, pp WHERE d >= pp.ds AND cat IN ('S', 'Z') GROUP BY d, site),
 -- December month estimate per store (sum of the December rows, as for Summit)
 pest AS (SELECT site, SUM(eq) AS eq, SUM(ev) AS ev FROM psales, pp WHERE d >= pp.ds GROUP BY site),
 ptoday AS (
@@ -157,11 +164,11 @@ ptoday AS (
   HAVING SUM(sd.q) <> 0 OR SUM(sd.amt) <> 0
 ),
 -- last month S+Z qty per store (Racing growth index = month estimate / last month)
--- Summit December: SRP value (price_qty = POS price x quantity), Samsung Device excl. Tablet, from sales_all_retail
+-- Summit December: SRP value (price_qty = POS price x quantity), all Samsung Device incl. Tablet, from sales_all_retail
 sar AS (
   SELECT order_date AS d, TRIM(site_code) AS site, SUM(price_qty) AS v
   FROM `e-smart-433113.region_data.sales_all_retail`, pp
-  WHERE brandname = 'SAMSUNG' AND Product_Category = 'Device' AND IFNULL(Detail_Cat, '') <> 'TABLET'
+  WHERE brandname = 'SAMSUNG' AND Product_Category = 'Device'
     AND order_date BETWEEN pp.ds AND pp.de
   GROUP BY 1, 2
 ),
@@ -171,7 +178,7 @@ stoday AS (
   SELECT sd.site, SUM(sd.srp) AS tv
   FROM sd, today_meta tm, pp
   WHERE sd.d = tm.today_date AND sd.d BETWEEN pp.ds AND pp.de AND sd.brandname = 'SAMSUNG' AND sd.product_category = 'Device'
-    AND IFNULL(sd.detail_cat, '') <> 'TABLET' AND sd.site IN (SELECT site FROM stores)
+    AND sd.site IN (SELECT site FROM stores)
   GROUP BY sd.site
   HAVING SUM(sd.srp) <> 0
 ),
@@ -182,12 +189,12 @@ lm AS (
 ),
 -- daily units per store: all Samsung Device, and A Series
 daily AS (
-  SELECT d, site, SUM(IF(cat <> 'T', q, 0)) AS q_all, SUM(IF(cat = 'A', q, 0)) AS q_a, SUM(IF(cat IN ('S', 'Z'), q, 0)) AS q_r
+  SELECT d, site, SUM(q) AS q_all, SUM(IF(cat = 'A', q, 0)) AS q_a, SUM(IF(cat IN ('S', 'Z'), q, 0)) AS q_r
   FROM sales GROUP BY d, site
 ),
 -- month estimate per store = SUM(SUM_month_est_quantity) from sales_vs_stock
 est AS (
-  SELECT site, SUM(IF(cat <> 'T', est, 0)) AS e_all, SUM(IF(cat = 'A', est, 0)) AS e_a, SUM(IF(cat IN ('S', 'Z'), est, 0)) AS e_r
+  SELECT site, SUM(est) AS e_all, SUM(IF(cat = 'A', est, 0)) AS e_a, SUM(IF(cat IN ('S', 'Z'), est, 0)) AS e_r
   FROM sales GROUP BY site
 ),
 stk AS (
@@ -246,17 +253,17 @@ SELECT TO_JSON_STRING(STRUCT(
   (SELECT today_last_time FROM today_meta) AS today_last_time,
   CAST(CURRENT_DATETIME('Asia/Jakarta') AS STRING) AS refreshed_at,
   -- site|store name|business unit|LOB|TSH|channel|target Summit Device|target A Series|Racing tier 1..5|in Summit|in A Series|in Racing|sold Samsung
-  --   |Pesta Nov qty|Pesta Nov value|Pesta Dec qty|Pesta Dec value|in Pesta|Summit Dec target value (SRP)
+  --   |Pesta Nov qty|Pesta Nov value|Pesta Dec qty|Pesta Dec value|in Pesta|Summit Dec target value (SRP)|Additional Dec target (S+Z units)
   ARRAY(SELECT CONCAT(t.site, '|', IFNULL(m.name, ''), '|', IFNULL(m.bu, ''), '|', IFNULL(m.lob, ''), '|', IFNULL(m.tsh, ''), '|',
                       IFNULL(m.ch, ''), '|', CAST(t.td AS STRING), '|', CAST(t.ta AS STRING), '|',
                       CAST(t.r1 AS STRING), '|', CAST(t.r2 AS STRING), '|', CAST(t.r3 AS STRING), '|', CAST(t.r4 AS STRING), '|', CAST(t.r5 AS STRING), '|',
                       CAST(t.in_s AS STRING), '|', CAST(t.in_a AS STRING), '|', CAST(t.in_r AS STRING), '|', CAST(t.seller AS STRING), '|',
-                      CAST(t.pq11 AS STRING), '|', CAST(t.pv11 AS STRING), '|', CAST(t.pq12 AS STRING), '|', CAST(t.pv12 AS STRING), '|', CAST(t.in_p AS STRING), '|', CAST(t.sv12 AS STRING))
+                      CAST(t.pq11 AS STRING), '|', CAST(t.pv11 AS STRING), '|', CAST(t.pq12 AS STRING), '|', CAST(t.pv12 AS STRING), '|', CAST(t.in_p AS STRING), '|', CAST(t.sv12 AS STRING), '|', CAST(t.ta12 AS STRING))
         FROM stores t LEFT JOIN ms m USING (site) ORDER BY t.site) AS targets,
-  -- yyyymmdd|site|units Summit (Device excl. Tablet)|units A Series|units S+Z (Racing)   (completed days, sales_vs_stock)
+  -- yyyymmdd|site|units Summit (all Device incl. Tablet)|units A Series|units S+Z (Racing)   (completed days, sales_vs_stock)
   ARRAY(SELECT CONCAT(FORMAT_DATE('%Y%m%d', d), '|', site, '|', CAST(q_all AS STRING), '|', CAST(q_a AS STRING), '|', CAST(q_r AS STRING))
         FROM daily WHERE q_all <> 0 OR q_a <> 0 OR q_r <> 0 ORDER BY d, site) AS daily,
-  -- site|month est Summit (excl. Tablet)|month est A Series|month est S+Z   (SUM_month_est_quantity)
+  -- site|month est Summit (all Device)|month est A Series|month est S+Z   (SUM_month_est_quantity)
   ARRAY(SELECT CONCAT(site, '|', CAST(ROUND(e_all, 1) AS STRING), '|', CAST(ROUND(e_a, 1) AS STRING), '|', CAST(ROUND(e_r, 1) AS STRING)) FROM est ORDER BY site) AS est,
   -- site|cat|model|variant|MTD units|today units|store stock|month est units|Pesta 16-30 Nov units|Pesta Dec units|Dec month est units
   --   (cat: A=A Series, S, Z, T=Tablet, X=other)
@@ -269,6 +276,8 @@ SELECT TO_JSON_STRING(STRUCT(
         FROM pdaily WHERE q <> 0 OR v <> 0 ORDER BY d, site) AS pdaily,
   -- Pesta: site|December month est units|December month est value
   ARRAY(SELECT CONCAT(site, '|', CAST(ROUND(eq, 1) AS STRING), '|', CAST(CAST(ROUND(ev) AS INT64) AS STRING)) FROM pest WHERE eq <> 0 OR ev <> 0 ORDER BY site) AS pest,
+  -- Additional December: yyyymmdd|site|S+Z units (completed days, sales_vs_stock)
+  ARRAY(SELECT CONCAT(FORMAT_DATE('%Y%m%d', d), '|', site, '|', CAST(q AS STRING)) FROM adaily WHERE q <> 0 ORDER BY d, site) AS adaily,
   -- Summit December: yyyymmdd|site|SRP value (price_qty) · today: site|SRP value (POS Price x Quantity)
   ARRAY(SELECT CONCAT(FORMAT_DATE('%Y%m%d', d), '|', site, '|', CAST(v AS STRING)) FROM sdaily ORDER BY d, site) AS sdaily,
   ARRAY(SELECT CONCAT(site, '|', CAST(CAST(ROUND(tv) AS INT64) AS STRING)) FROM stoday ORDER BY site) AS stoday,
