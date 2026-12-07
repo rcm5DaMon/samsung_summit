@@ -724,7 +724,8 @@ function metrics(s, k = state.prog) {
   const pace = target ? (exp ? mtd / exp : 1) : null;
   const gap = Math.max(0, target - tot);
   const rate = D.doneDays ? mtd / D.doneDays : 0;
-  return { target, mtd, today, tot, est, stock, exp, pace, gap, rate, estQ, gapQ,
+  const todayQ = k === "sv" ? (D.hasToday ? s.today.all : 0) : 0;           // Summit December: today's units beside the SRP value
+  return { target, mtd, today, todayQ, tot, est, stock, exp, pace, gap, rate, estQ, gapQ,
     achv: target ? mtd / target : null, achvT: target ? tot / target : null, estAchv: target ? est / target : null,
     onMtd: target > 0 && pace >= 1, onEst: target > 0 && est >= target,
     need: gap / D.remDays, cover: coverOf(stock, estQ), short: target > 0 && gapQ != null && stock < gapQ,
@@ -990,10 +991,10 @@ const estHtml = (m) => !m.target ? `<span class="muted">—</span>` : m.onEst
   : `<span class="status ${m.estAchv >= 0.9 ? "s-warn" : "s-crit"}"><i class="dot"></i>${pct(m.estAchv)}</span>`;
 
 function sumMetrics(rows, k = state.prog) {
-  const o = { n: rows.length, target: 0, mtd: 0, today: 0, tot: 0, est: 0, stock: 0, exp: 0, gap: 0, estQ: 0, gapQ: 0, onMtd: 0, onEst: 0, inactive: 0, noTrx: 0, short: 0, withT: 0 };
+  const o = { n: rows.length, target: 0, mtd: 0, today: 0, todayQ: 0, tot: 0, est: 0, stock: 0, exp: 0, gap: 0, estQ: 0, gapQ: 0, onMtd: 0, onEst: 0, inactive: 0, noTrx: 0, short: 0, withT: 0 };
   rows.forEach((s) => {
     const m = metrics(s, k);
-    ["target", "mtd", "today", "tot", "est", "stock", "exp", "gap", "estQ", "gapQ"].forEach((x) => o[x] += m[x]);
+    ["target", "mtd", "today", "todayQ", "tot", "est", "stock", "exp", "gap", "estQ", "gapQ"].forEach((x) => o[x] += m[x]);
     if (m.target > 0) o.withT++;
     if (m.onMtd) o.onMtd++; if (m.onEst) o.onEst++; if (m.inactive) o.inactive++; if (m.noTrx) o.noTrx++; if (m.short) o.short++;
   });
@@ -1054,7 +1055,7 @@ function renderKpis(rows) {
       <div class="foot">of ${fmt(o.withT)} stores with a target · click a number to list them${o.onMtd === o.onEst && D.doneDays && !(isP() && state.pm === 12) ? `<br><span class="muted" title="The estimate = MTD ÷ ${D.doneDays} days × ${D.totalDays}, so a store whose MTD is on pace is also on track by estimate">Same count: the estimate is the MTD run-rate × ${D.totalDays}/${D.doneDays}</span>` : ""}</div></div>`;
   const runRate = o.rate, needDay = o.gapAgg / D.remDays;
   const today = `<div class="card kpi"><div class="label">Today so far · ${P}</div>
-      <div class="value">${D.hasToday ? fq(o.today) : "—"} <small>${unitOf()}</small></div>
+      <div class="value">${D.hasToday ? fq(o.today) : "—"} <small>${unitOf()}</small>${state.prog === "sv" && D.hasToday ? ` <span style="font-size:20px">· ${fmt(o.todayQ)}</span> <small>units</small>` : ""}</div>
       <div class="foot">${D.hasToday ? `POS until ${D.j.today_last_time.slice(0, 5)} WIB · ${fmt(o.n - o.inactive)} stores sold` : "Today's POS not loaded yet"}</div>
       <div class="est">${isR && o.next != null ? `Need <b>${o.needNext.toFixed(1)}</b>/day to reach T${o.zone + 1}` : `Need <b>${fd(needDay)}</b>/day`} · run-rate <b>${fd(runRate)}</b>/day</div></div>`;
   const inact = `<div class="card kpi"><div class="label">Inactive stores today</div>
@@ -1242,6 +1243,7 @@ function renderReview(rows) {
   const t = document.getElementById("revTable"), P = PROG[state.prog], mom = isP();
   const top = topModels(rows.length ? rows : STORES);
   // Pesta MoM cells: last month (same window), MTD vs last month's same days, index = estimate ÷ last month
+  const qCell = (o) => state.prog === "sv" ? `<td class="${o.todayQ ? "" : "muted"}">${D.hasToday ? fmt(o.todayQ) : "—"}</td>` : "";
   const momCells = (o) => mom ? `<td class="bl">${fq(o.lm)}</td><td title="MTD vs ${D.lm.tdLabel}: ${fq(o.lmtd)}">${momHtml(o.mom)}</td><td>${idxHtml(o.idx)}</td>` : "";
   const expFrac = D.doneDays / D.totalDays;
   document.getElementById("reviewNote").innerHTML =
@@ -1251,7 +1253,7 @@ function renderReview(rows) {
   const cols = [
     ["name", "LOB / TSH / Store", "l", ""], ["n", "Stores", "", ""],
     ["target", "Target", "bl", P], ["mtd", "MTD", "", ""], ["achv", "Achv · status", "l", ""],
-    ["today", unitOf() === "Rp" ? "Rp" : "Units", "bl", "Today"], ["achvT", "Achv +today", "", ""], ["inactive", "No sale", "", ""],
+    ["today", unitOf() === "Rp" ? "Rp" : "Units", "bl", "Today"], ...(state.prog === "sv" ? [["todayQ", "Qty", "", ""]] : []), ["achvT", "Achv +today", "", ""], ["inactive", "No sale", "", ""],
     ["est", unitOf() === "Rp" ? "Rp" : "Units", "bl", isP() ? "Program-end est." : "Month-end est."], ["estAchv", "Achv", "", ""],
     ["gap", "Gap", "bl", "To close"], ["need", "Need/day", "", ""],
     ["onMtd", "MTD", "bl", "On track"], ["onEst", "Est.", "", ""],
@@ -1277,7 +1279,7 @@ function renderReview(rows) {
       <td>${fmt(o.n)}</td>
       <td class="bl">${fq(o.target)}</td><td>${fq(o.mtd)}</td>
       <td class="l">${achvCell(o.achv, o.pace, o.target > 0)}</td>
-      <td class="bl ${o.today ? "" : "muted"}">${D.hasToday ? fq(o.today) : "—"}</td><td>${pct(o.achvT)}</td>
+      <td class="bl ${o.today ? "" : "muted"}">${D.hasToday ? fq(o.today) : "—"}</td>${qCell(o)}<td>${pct(o.achvT)}</td>
       <td class="${o.inactive ? "s-crit" : "muted"}" title="Stores with no sale yet today">${D.hasToday ? fmt(o.inactive) : "—"}</td>
       <td class="bl">${fq(o.est)}</td><td>${estHtml({ target: o.target, onEst: o.est >= o.target, estAchv: o.estAchv })}</td>
       <td class="bl">${fq(o.gapAgg)}</td><td>${fd(o.gapAgg / D.remDays)}</td>
@@ -1296,7 +1298,7 @@ function renderReview(rows) {
       <td class="l name" style="padding-left:44px"><span class="site">${s.site}</span>${esc(shortName(s.name))}</td><td class="muted" title="${esc(s.ch)}">${esc(chShort(s.ch))}</td>
       <td class="bl">${has ? fq(m.target) : `<span class="muted">0</span>`}</td><td>${fq(m.mtd)}</td>
       <td class="l">${achvCell(m.achv, m.pace, has)}</td>
-      <td class="bl ${m.today ? "" : "muted"}">${D.hasToday ? fq(m.today) : "—"}</td><td>${pct(m.achvT)}</td>
+      <td class="bl ${m.today ? "" : "muted"}">${D.hasToday ? fq(m.today) : "—"}</td>${qCell(m)}<td>${pct(m.achvT)}</td>
       <td>${!D.hasToday ? "—" : m.inactive ? `<span class="s-crit" title="${s.orders ? s.orders + " orders today (other products)" : "No transaction at all today"}">${s.orders ? "No sale" : "No trx"}</span>` : `<span class="muted">sold</span>`}</td>
       <td class="bl">${fq(m.est)}</td><td>${estHtml(m)}</td>
       <td class="bl">${fq(m.gap)}</td><td>${has ? fd(m.need) : "—"}</td>
@@ -1323,7 +1325,7 @@ function renderReview(rows) {
   t.tBodies[0].innerHTML = html || `<tr><td class="l" colspan="${cols.length}">No stores match the filter.</td></tr>`;
   const o = sumMetrics(rows);
   const oosAll = rows.filter((s) => oosOf(s, top).length).length;
-  t.tFoot.innerHTML = `<tr><td class="l">Total</td><td>${fmt(o.n)}</td><td class="bl">${fq(o.target)}</td><td>${fq(o.mtd)}</td><td class="l">${achvCell(o.achv, o.pace, o.target > 0)}</td><td class="bl">${D.hasToday ? fq(o.today) : "—"}</td><td>${pct(o.achvT)}</td><td>${D.hasToday ? fmt(o.inactive) : "—"}</td>
+  t.tFoot.innerHTML = `<tr><td class="l">Total</td><td>${fmt(o.n)}</td><td class="bl">${fq(o.target)}</td><td>${fq(o.mtd)}</td><td class="l">${achvCell(o.achv, o.pace, o.target > 0)}</td><td class="bl">${D.hasToday ? fq(o.today) : "—"}</td>${qCell(o)}<td>${pct(o.achvT)}</td><td>${D.hasToday ? fmt(o.inactive) : "—"}</td>
     <td class="bl">${fq(o.est)}</td><td>${pct(o.estAchv)}</td><td class="bl">${fq(o.gapAgg)}</td><td>${fd(o.gapAgg / D.remDays)}</td>
     <td class="bl">${o.onMtd}/${o.withT}</td><td>${o.onEst}/${o.withT}</td>${momCells(o)}
     <td class="bl">${fmt(o.stock)}</td><td>${o.cover == null || !isFinite(o.cover) ? "—" : Math.floor(o.cover) + "d"}</td><td>${o.short} short</td><td class="l">${oosAll} stores</td></tr>`;
@@ -1484,7 +1486,7 @@ function renderBreakdown(rows) {
     const on = (o) => `<b class="${o.onMtd === o.withT && o.withT ? "s-good" : ""}">${o.onMtd}</b><span class="muted">/${o.withT}</span>`;
     const est = (o) => estHtml({ target: o.target, onEst: o.est >= o.target, estAchv: o.estAchv });
     return `<td>${fmt(g.n)}</td>
-      <td class="bl">${fq(a.target, K1)}</td><td>${fq(a.mtd, K1)}</td><td class="l">${achvCell(a.achv, a.pace, a.target > 0)}</td><td class="${a.today ? "" : "muted"}">${D.hasToday ? fq(a.today, K1) : "—"}</td><td>${est(a)}</td><td>${on(a)}</td>${pesta ? `<td>${momHtml(a.mom)}</td><td>${idxHtml(a.idx)}</td>` : ""}
+      <td class="bl">${fq(a.target, K1)}</td><td>${fq(a.mtd, K1)}</td><td class="l">${achvCell(a.achv, a.pace, a.target > 0)}</td><td class="${a.today ? "" : "muted"}">${D.hasToday ? fq(a.today, K1) + (K1 === "sv" ? ` <small class="muted">· ${fmt(a.todayQ)} u</small>` : "") : "—"}</td><td>${est(a)}</td><td>${on(a)}</td>${pesta ? `<td>${momHtml(a.mom)}</td><td>${idxHtml(a.idx)}</td>` : ""}
       ${K2 ? `<td class="bl">${fq(b.target, K2)}</td><td>${fq(b.mtd, K2)}</td><td class="l">${achvCell(b.achv, b.pace, b.target > 0)}</td><td class="${b.today ? "" : "muted"}">${D.hasToday ? fq(b.today, K2) : "—"}</td><td>${est(b)}</td><td>${on(b)}</td><td>${momHtml(b.mom)}</td><td>${idxHtml(b.idx)}</td>` : ""}
       <td class="bl ${a.inactive ? "s-crit" : "muted"}">${D.hasToday ? fmt(a.inactive) : "—"}</td><td class="bl">${fmt(a.stock)}</td>`;
   };
@@ -1688,7 +1690,7 @@ function storeCsv(rows) {
        "Store stock", "Cover days", "Sale today"]
     : pesta
       ? [...base, ...blk(" qty"), ...momHead(" qty"), ...blk(" value", " (Rp)"), ...momHead(" value", " (Rp)"), "Store stock", "Cover days", "Stock vs gap (qty)", "Sale today"]
-      : [...base, ...(isMoney(k) ? blk("", " (Rp SRP)") : blk("")), "Store stock", "Cover days", "Stock vs gap", "Sale today"];
+      : [...base, ...(isMoney(k) ? blk("", " (Rp SRP)") : blk("")), ...(k === "sv" ? ["Today qty"] : []), "Store stock", "Cover days", "Stock vs gap", "Sale today"];
   const lines = [head.join(",")];
   [...rows].sort((a, b) => a.lob.localeCompare(b.lob) || a.tsh.localeCompare(b.tsh) || a.name.localeCompare(b.name)).forEach((s) => {
     const info = [s.site, s.name, s.bu, s.ch, s.lob, s.tsh];
@@ -1704,7 +1706,7 @@ function storeCsv(rows) {
       row = [...info, ...blkRow(mq, false), ...momRow(mq), ...blkRow(mv, true), ...momRow(mv), r0(mq.stock), cov(mq.cover), vsGap(mq), todayTxt(mq, s)];
     } else {
       const m = metrics(s, k);
-      row = [...info, ...blkRow(m, isMoney(k)), r0(m.stock), cov(m.cover), vsGap(m), todayTxt(m, s)];
+      row = [...info, ...blkRow(m, isMoney(k)), ...(k === "sv" ? [D.hasToday ? r0(m.todayQ) : ""] : []), r0(m.stock), cov(m.cover), vsGap(m), todayTxt(m, s)];
     }
     lines.push(row.map(q).join(","));
   });
