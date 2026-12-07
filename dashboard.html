@@ -343,7 +343,7 @@
   .pesta-only { display: none !important; }
   body.pesta .pesta-only { display: inline-flex !important; }
   .summit-only { display: none !important; }
-  body.summit-pg .summit-only { display: inline-flex !important; }
+  body.month-pg .summit-only { display: inline-flex !important; }
   footer p { margin: 4px 0; }
   @media (max-width: 1300px) { .kpis > .kpi, .kpis > .kpi.prog { grid-column: span 6; } }
   @media (max-width: 1000px) { .grid2 { grid-template-columns: 1fr; } }
@@ -364,9 +364,9 @@
 
   <div class="filters" role="group" aria-label="Filters">
     <span class="seg" id="navTabs" role="navigation" aria-label="Dashboards"></span>
-    <span class="seg summit-only" role="group" aria-label="Summit month">
-      <button type="button" data-sm="11" aria-pressed="false" title="November: target in qty, Samsung Device excl. Tablet units">November · qty</button>
-      <button type="button" data-sm="12" aria-pressed="true" title="December: target in value, SRP (sales_all_retail price_qty), Samsung Device excl. Tablet">December · value (SRP)</button>
+    <span class="seg summit-only" role="group" aria-label="Month">
+      <button type="button" data-sm="11" aria-pressed="false" title="November: target in qty, all Samsung Device units incl. Tablet">November · qty</button>
+      <button type="button" data-sm="12" aria-pressed="true" title="December: target in value, SRP (sales_all_retail price_qty), all Samsung Device incl. Tablet">December · value (SRP)</button>
     </span>
     <span class="seg pesta-only" role="group" aria-label="Pesta measure">
       <button type="button" data-pmeas="p" aria-pressed="true" title="Quantity: SUM_quantity">Qty</button>
@@ -476,7 +476,7 @@
 
   <footer>
     <p>Source: BigQuery e-smart-433113 · sales and stock: region_data.sales_vs_stock (completed days to <span class="f-asof"></span>, stock <span class="f-stock"></span>) · today: region_data.sales_daily (PAID POS) · targets: master_data.target_summit_november, master_data.target_aseries_samsung and master_data.target_racing_samsung · store attributes: sales_b2c.master_store_r5.</p>
-    <p>Summit Device = SAMSUNG, Product_Category = Device units excluding Tablet (Detail_Cat = TABLET is left out). A Series = SAMSUNG Device with Detail_Cat = A SERIES. Racing = SAMSUNG Device with Detail_Cat = S SERIES or Z SERIES, 5 tier targets per store reached in order (tier 1 first). Stores = every store in the target files, plus every Active store (master_store_r5 STATUS = Active) in business units 1MULTIBRAND, 5JB, 6OS, 3NASA, plus every Region 5 site that sold Samsung Device this month, last month or today in those business units or an exhibition (never 7ERABLUE, never DCs); stores without a target in a view still add their sales to every total and show "no target". Racing tier is set by the month-end estimate (SUM_month_est_quantity, S+Z): under T1 = "Under T1"; passes T1 but below T2 = "Tier 2"; passes T2 but below T3 = "Tier 3"; passes T3 but below T4 = "Tier 4"; passes T4 but below T5 = "Tier 5"; passes T5 = "Above T5". Racing growth MoM index = estimate ÷ last month S+Z qty (e.g. 1.13); a store is growing when the index is above 1. Group rows (region, BU, LOB, TSH) use summed tier targets, estimates and last-month qty. MTD = SUM_quantity for completed days. Estimate = SUM_month_est_quantity (completed-day run-rate × 30). On track (MTD) = MTD ≥ target × days gone ÷ 30. On track (estimate) = estimate ≥ target. Today = PAID POS orders in sales_daily, only counted when its date is after the last completed day. Gap = target − (MTD + today). Need / day = gap ÷ days left incl. today. Cover (days) = (stock ÷ month-end estimate qty) × 30.42.</p>
+    <p>Summit Device = SAMSUNG, Product_Category = Device, all Detail_Cat incl. Tablet: November in units (target_qty), December in SRP value = sales_all_retail price_qty (target_value). Pesta Akhir Tahun = all SAMSUNG Device incl. Tablet, qty and value. A Series = SAMSUNG Device with Detail_Cat = A SERIES. Racing = SAMSUNG Device with Detail_Cat = S SERIES or Z SERIES, 5 tier targets per store reached in order (tier 1 first). Stores = every store in the target files, plus every Active store (master_store_r5 STATUS = Active) in business units 1MULTIBRAND, 5JB, 6OS, 3NASA, plus every Region 5 site that sold Samsung Device this month, last month or today in those business units or an exhibition (never 7ERABLUE, never DCs); stores without a target in a view still add their sales to every total and show "no target". Racing tier is set by the month-end estimate (SUM_month_est_quantity, S+Z): under T1 = "Under T1"; passes T1 but below T2 = "Tier 2"; passes T2 but below T3 = "Tier 3"; passes T3 but below T4 = "Tier 4"; passes T4 but below T5 = "Tier 5"; passes T5 = "Above T5". Racing growth MoM index = estimate ÷ last month S+Z qty (e.g. 1.13); a store is growing when the index is above 1. Group rows (region, BU, LOB, TSH) use summed tier targets, estimates and last-month qty. MTD = SUM_quantity for completed days. Estimate = SUM_month_est_quantity (completed-day run-rate × 30). On track (MTD) = MTD ≥ target × days gone ÷ 30. On track (estimate) = estimate ≥ target. Today = PAID POS orders in sales_daily, only counted when its date is after the last completed day. Gap = target − (MTD + today). Need / day = gap ÷ days left incl. today. Cover (days) = (stock ÷ month-end estimate qty) × 30.42.</p>
   </footer>
 </div>
 <nav class="mnav" id="mnav" aria-label="Sections" data-noshot>
@@ -495,14 +495,22 @@ const GITHUB_REPO = "rcm5DaMon/samsung_summit";
 const PAGE = (() => { const v = "__PAGE__"; return v.startsWith("__") ? (new URLSearchParams(location.search).get("page") || "summit") : v; })();
 const PAGES = {
   summit:  { prog: "all", title: "Summit Device", sub: "Summit · November", h1: "Samsung Summit <span>Device · November</span>" },
-  aseries: { prog: "a",   title: "A Series",      sub: "Summit · November", h1: "Samsung Summit <span>A Series · November</span>" },
+  aseries: { prog: "a",   title: "Additional target", sub: "Additional target", h1: "Samsung Additional <span>A Series · November</span>" },
   racing:  { prog: "r",   title: "Racing S+Z",    sub: "Racing · November", h1: "Samsung Racing <span>S+Z Series · November</span>" },
   pesta:   { prog: "p",   title: "Pesta Akhir Tahun", sub: "Pesta Akhir Tahun", h1: null },
 };
 const CFG = PAGES[PAGE] || PAGES.summit;
+// pages with a November / December switch: which program each month shows
+const MONTH_PROG = { summit: { 11: "all", 12: "sv" }, aseries: { 11: "a", 12: "az" } };
+const MONTH_LBL = {
+  summit: { 11: ["November · qty", "November: target in qty, all Samsung Device units incl. Tablet"],
+            12: ["December · value (SRP)", "December: target in value, SRP (sales_all_retail price_qty), all Samsung Device incl. Tablet"] },
+  aseries: { 11: ["November · A Series", "November: target_additional vs A Series units"],
+             12: ["December · S+Z Series", "December: target_additional vs S Series + Z Series units"] },
+};
 // tabs: only the dashboards published by scripts/build_pages.py (ACTIVE); with a single dashboard there are no tabs
 const ACTIVE_PAGES = (() => { const v = ["__ACTIVE__"]; return v[0] === "__ACTIVE__" ? ["summit", "aseries", "racing", "pesta"] : v; })();
-const NAV = [["summit", "Summit Device"], ["aseries", "A Series"], ["racing", "Racing · S+Z"], ["pesta", "Pesta Akhir Tahun"]].filter(([pg]) => ACTIVE_PAGES.includes(pg));
+const NAV = [["summit", "Summit Device"], ["aseries", "Additional"], ["racing", "Racing · S+Z"], ["pesta", "Pesta Akhir Tahun"]].filter(([pg]) => ACTIVE_PAGES.includes(pg));
 // built pages are summit.html etc.; the raw template (local testing) uses dashboard.html?page=…
 const pageUrl = (pg) => "__PAGE__".startsWith("__") ? `dashboard.html?page=${pg}` : `${pg}.html`;
 // the BU / LOB / TSH / store / search filter travels to the other dashboards in the link (#bu=…&lob=…)
@@ -523,13 +531,13 @@ function readHash() {
   if (state.q) document.getElementById("fSearch").value = state.q;
 }
 
-const PROG = { all: "Summit Device (excl. Tablet)", sv: "Summit Device · value SRP (excl. Tablet)", a: "A Series", r: "Racing (S+Z)", p: "Pesta Akhir Tahun · qty", pv: "Pesta Akhir Tahun · value" };
-const KI = { all: 0, a: 1, r: 2, p: 0, pv: 1, sv: 0 };
+const PROG = { all: "Summit Device", sv: "Summit Device · value SRP", a: "A Series", az: "S+Z Series", r: "Racing (S+Z)", p: "Pesta Akhir Tahun · qty", pv: "Pesta Akhir Tahun · value" };
+const KI = { all: 0, a: 1, r: 2, p: 0, pv: 1, sv: 0, az: 0 };
 // targets measured in rupiah: Pesta value and Summit December (SRP value)
 const isMoney = (k = state.prog) => k === "pv" || k === "sv";          // index into each store's daily [all, a, r] / Pesta daily [qty, value]
 const isP = (k = state.prog) => k === "p" || k === "pv";
-// Summit excludes Tablet; Pesta Akhir Tahun = every Samsung Device incl. Tablet
-const progCat = (cat, k = state.prog) => isP(k) ? true : k === "all" || k === "sv" ? cat !== "T" : k === "a" ? cat === "A" : cat === "S" || cat === "Z";
+// Summit and Pesta Akhir Tahun = every Samsung Device (A, S, Z, Tablet, other)
+const progCat = (cat, k = state.prog) => isP(k) || k === "all" || k === "sv" ? true : k === "a" ? cat === "A" : cat === "S" || cat === "Z";   // r / az = S+Z
 // Racing current tier, from MTD qty (completed days):
 //   MTD < T1 -> "Under T1" · T1 <= MTD < T2 -> "Tier 2" · ... · T4 <= MTD < T5 -> "Tier 5" · MTD >= T5 -> "Above T5"
 // zone = number of tier targets already passed (0..5)
@@ -568,7 +576,7 @@ const state = { sm: 12, pm: 11, view: "cards", cSort: "name", mClosed: new Set()
 fetch(`data/${PAGE}.json`, { cache: "no-store" })
   .then((r) => r.json())
   .then((json) => { D = prep(json); state.prog = CFG.prog; state.pm = D.pmDefault; state.pmeas = "p";
-    if (PAGE === "summit") { state.sm = D.pmDefault; state.prog = state.sm === 12 ? "sv" : "all"; }
+    if (MONTH_PROG[PAGE]) { state.sm = D.pmDefault; state.prog = MONTH_PROG[PAGE][state.sm]; }
     readHash(); initUi(); render(); })
   .catch((e) => { document.getElementById("sub").textContent = `Could not load data/${PAGE}.json - ` + e; });
 
@@ -580,15 +588,16 @@ function prep(j) {
   const remDays = Math.max(1, totalDays - doneDays);          // days left incl. today
   const hasToday = !!j.today_date;
   const split = (a) => (a || []).map((r) => r.split("|"));
-  const z = () => ({ all: 0, a: 0, r: 0, p: 0, pv: 0, sv: 0 });
+  const z = () => ({ all: 0, a: 0, r: 0, p: 0, pv: 0, sv: 0, az: 0 });
   const map = new Map();
-  split(j.targets).forEach(([site, name, bu, lob, tsh, ch, td, ta, r1, r2, r3, r4, r5, inS, inA, inR, seller, pq11, pv11, pq12, pv12, inP, sv12]) => {
+  split(j.targets).forEach(([site, name, bu, lob, tsh, ch, td, ta, r1, r2, r3, r4, r5, inS, inA, inR, seller, pq11, pv11, pq12, pv12, inP, sv12, ta12]) => {
     const tiers = [r1, r2, r3, r4, r5].map((v) => +(v || 0));
     map.set(site, { site, name: name || site, bu: bu || "(no BU)", lob: lob || "(no LOB)", tsh: tsh || "(no TSH)", ch,
       t: { all: +td, a: +ta, r: tiers[0] }, tiers, seller: seller === "1",
       // a store is in a view when it is in that target file OR it sold Samsung Device (this month, last month or today) — no-target sellers still count in totals
       svt: +(sv12 || 0),                                                    // Summit December target value (SRP)
-      inProg: { sv: inS === "1" || seller === "1", all: inS === "1" || seller === "1", a: inA === "1" || seller === "1", r: inR === "1" || seller === "1",
+      at12: +(ta12 || 0),                                                   // Additional December target (S+Z units)
+      inProg: { az: inA === "1" || seller === "1", sv: inS === "1" || seller === "1", all: inS === "1" || seller === "1", a: inA === "1" || seller === "1", r: inR === "1" || seller === "1",
                 p: inP === "1" || seller === "1", pv: inP === "1" || seller === "1" },
       // Pesta Akhir Tahun targets per month (qty, value Rp)
       pt: { 11: { q: +(pq11 || 0), v: +(pv11 || 0) }, 12: { q: +(pq12 || 0), v: +(pv12 || 0) } },
@@ -609,7 +618,7 @@ function prep(j) {
     s.models.push({ cat, model, variant: variant || model, mtd: +mtd, today: +tod, stock: +stk, est: +(est || 0),
       n: { mtd: +mtd, est: +(est || 0) }, p11: +(p11 || 0), p12: +(p12 || 0), e12: +(e12 || 0) });
     s.stock.p += +stk;                                                     // Pesta = every Samsung Device
-    if (cat !== "T") { s.today.all += +tod; s.stock.all += +stk; }        // Summit excludes Tablet
+    s.today.all += +tod; s.stock.all += +stk;                              // Summit = all Samsung Device
     if (cat === "A") { s.today.a += +tod; s.stock.a += +stk; }
     if (cat === "S" || cat === "Z") { s.today.r += +tod; s.stock.r += +stk; }
   });
@@ -644,7 +653,7 @@ function prep(j) {
   PER.sd = per(pp[2], pp[3], srpAsof);
   STORES.forEach((s) => {
     s.svd = Array.from({ length: PER.sd.totalDays }, () => [0]); s.svm = 0; s.svtd = 0;
-    s.decQEst = s.models.filter((x) => x.cat !== "T").reduce((a, x) => a + x.e12, 0);
+    s.decQEst = s.models.reduce((a, x) => a + x.e12, 0);
   });
   split(j.sdaily).forEach(([d, site, v]) => {
     const s = map.get(site); if (!s) return;
@@ -653,6 +662,18 @@ function prep(j) {
     s.svd[di][0] += +v; s.svm += +v;
   });
   split(j.stoday).forEach(([site, v]) => { const s = map.get(site); if (s) s.svtd = +v; });
+  // ----- Additional December: S + Z Series units per day (sales_vs_stock), December month estimate -----
+  PER.dq = per(pp[2], pp[3]);
+  STORES.forEach((s) => {
+    s.azd = Array.from({ length: PER.dq.totalDays }, () => [0]); s.azm = 0;
+    s.azEst = s.models.filter((x) => x.cat === "S" || x.cat === "Z").reduce((a, x) => a + x.e12, 0);
+  });
+  split(j.adaily).forEach(([d, site, q]) => {
+    const s = map.get(site); if (!s) return;
+    const di = Math.round((parseDate(`${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}`) - PER.dq.start) / dayMs);
+    if (di < 0 || di >= PER.dq.totalDays) return;
+    s.azd[di][0] += +q; s.azm += +q;
+  });
   // which Pesta month to open on: the month of the latest data (today's POS, else last completed day)
   const ref = todayD || asof;
   const pmDefault = ref >= PER[12].start ? 12 : 11;
@@ -668,7 +689,7 @@ function prep(j) {
 // Pesta November estimate = MTD / days passed x 15; December estimate = SUM_month_est_quantity / SUM_month_est_nett_with_tax.
 function applyPeriod() {
   const k = state.prog, pesta = isP(k), m = state.pm;
-  Object.assign(D, pesta ? D.PER[m] : k === "sv" ? D.PER.sd : D.PER.s);
+  Object.assign(D, pesta ? D.PER[m] : k === "sv" ? D.PER.sd : k === "az" ? D.PER.dq : D.PER.s);
   if (pesta) D.lm = lmWindow(D);
   const runEst = (x) => D.doneDays ? x / D.doneDays * D.totalDays : 0;
   STORES.forEach((s) => {
@@ -688,6 +709,9 @@ function applyPeriod() {
       });
       s.plmDays = lmDays;
       s.models.forEach((x) => { x.mtd = m === 11 ? x.p11 : x.p12; x.est = m === 11 ? runEst(x.p11) : x.e12; });
+    } else if (k === "az") {
+      s.t.az = s.at12; s.mtd.az = s.azm; s.est.az = s.azEst; s.today.az = D.hasToday ? s.today.r : 0; s.stock.az = s.stock.r;
+      s.models.forEach((x) => { x.mtd = x.p12; x.est = x.e12; });                   // stock analysis in December units
     } else if (k === "sv") {
       s.t.sv = s.svt; s.mtd.sv = s.svm; s.est.sv = runEst(s.svm); s.today.sv = D.hasToday ? s.svtd : 0; s.stock.sv = s.stock.all;
       s.models.forEach((x) => { x.mtd = x.p12; x.est = x.e12; });                   // stock analysis in December units
@@ -788,7 +812,10 @@ function initUi() {
   // Pesta: Qty / Value and 16-30 Nov / December
   document.querySelectorAll("[data-pmeas]").forEach((b) => b.onclick = () => { state.pmeas = state.prog = b.dataset.pmeas; state.pick = ""; render(); });
   document.querySelectorAll("[data-pm]").forEach((b) => b.onclick = () => { if (b.disabled) return; state.pm = +b.dataset.pm; state.pick = ""; render(); });
-  document.querySelectorAll("[data-sm]").forEach((b) => b.onclick = () => { state.sm = +b.dataset.sm; state.prog = state.sm === 12 ? "sv" : "all"; state.pick = ""; render(); });
+  document.querySelectorAll("[data-sm]").forEach((b) => b.onclick = () => { state.sm = +b.dataset.sm; state.prog = MONTH_PROG[PAGE][state.sm]; state.pick = ""; render(); });
+  // month buttons: wording per page
+  const ML = MONTH_LBL[PAGE];
+  if (ML) document.querySelectorAll("[data-sm]").forEach((b) => { b.textContent = ML[b.dataset.sm][0]; b.title = ML[b.dataset.sm][1]; });
   const decBtn = document.querySelector('[data-pm="12"]');
   if (!D.decOpen) { decBtn.disabled = true; decBtn.title = "December starts on 1 Dec"; }
   const onSel = (key) => (e) => {
@@ -938,18 +965,20 @@ function render() {
   document.querySelectorAll("[data-pmeas]").forEach((x) => x.setAttribute("aria-pressed", x.dataset.pmeas === state.prog));
   document.querySelectorAll("[data-pm]").forEach((x) => x.setAttribute("aria-pressed", +x.dataset.pm === state.pm));
   const summitPg = PAGE === "summit";
-  document.body.classList.toggle("summit-pg", summitPg);
+  document.body.classList.toggle("month-pg", !!MONTH_PROG[PAGE]);
   document.querySelectorAll("[data-sm]").forEach((x) => x.setAttribute("aria-pressed", +x.dataset.sm === state.sm));
   document.getElementById("h1").innerHTML = pesta ? `Samsung <span>Pesta Akhir Tahun · ${state.pm === 11 ? "16–30 Nov" : "December"}</span>`
-    : summitPg ? `Samsung Summit <span>Device · ${state.sm === 12 ? "December · value SRP" : "November · qty"}</span>` : CFG.h1;
+    : summitPg ? `Samsung Summit <span>Device · ${state.sm === 12 ? "December · value SRP" : "November · qty"}</span>`
+    : PAGE === "aseries" ? `Samsung Additional <span>${state.sm === 12 ? "S+Z Series · December" : "A Series · November"}</span>` : CFG.h1;
   document.getElementById("eyebrow").textContent = `Erajaya Region 5 · Samsung ${CFG.sub}`;
   document.title = `Samsung ${CFG.title} · Erajaya Region 5`;
   const nIn = STORES.filter((s) => s.inProg[state.prog]).length;
   document.getElementById("sub").textContent =
     `${pesta ? "Program" : "Period"} ${longDate(D.start)} – ${longDate(D.end)} · ${D.doneDays} of ${D.totalDays} days complete (${pct(D.doneDays / D.totalDays)} time gone) · ${D.remDays} days left incl. today · ${nIn} stores` +
     (pesta ? ` · all Samsung Device incl. Tablet · ${state.pm === 11 ? `estimate = MTD ÷ ${D.doneDays} days × ${D.totalDays}` : "estimate = month_est"}` : "") +
-    (state.prog === "sv" ? ` · Samsung Device excl. Tablet · SRP value (sales_all_retail price_qty)${D.j.srp_asof ? ` to ${longDate(D.j.srp_asof)}` : ""} · estimate = MTD ÷ ${D.doneDays} days × ${D.totalDays}` : "") +
-    (summitPg && state.prog === "all" ? " · Samsung Device excl. Tablet units" : "");
+    (state.prog === "sv" ? ` · all Samsung Device incl. Tablet · SRP value (sales_all_retail price_qty)${D.j.srp_asof ? ` to ${longDate(D.j.srp_asof)}` : ""} · estimate = MTD ÷ ${D.doneDays} days × ${D.totalDays}` : "") +
+    (summitPg && state.prog === "all" ? " · all Samsung Device units incl. Tablet" : "") +
+    (state.prog === "a" ? " · target_additional vs A Series units" : state.prog === "az" ? " · target_additional vs S + Z Series units · estimate = month_est" : "");
   document.body.classList.toggle("cards-on", cardsOn());
   fillSelects();
   const nF = [state.bu, state.lob, state.tsh, state.store, state.q].filter(Boolean).length;
@@ -1121,7 +1150,7 @@ function renderPace(rows) {
   const k = state.prog, ki = KI[k], o = sumMetrics(rows);
   document.getElementById("paceNote").textContent = `${PROG[k]}${isMoney(k) ? " (Rp)" : " units"} · ${rows.length} store${rows.length === 1 ? "" : "s"} · completed days from ${k === "sv" ? "sales_all_retail (price_qty)" : "sales_vs_stock"}, today as a separate point${k === "r" ? " · dashed lines = tier 1 pace, dotted = tiers 2–5" : ""}${isP(k) ? ` · grey dashed = last month (${D.lm.label}) by day of the window` : ""}`;
   const perDay = new Array(D.totalDays).fill(0);
-  rows.forEach((s) => (isP(k) ? s.pdays : k === "sv" ? s.svd : s.days).forEach((d, i) => perDay[i] += d[ki]));
+  rows.forEach((s) => (isP(k) ? s.pdays : k === "sv" ? s.svd : k === "az" ? s.azd : s.days).forEach((d, i) => perDay[i] += d[ki]));
   const cum = []; let c = 0;
   for (let i = 0; i < D.doneDays; i++) { c += perDay[i]; cum.push(c); }
   // Pesta: last month's cumulative sales, same window one month earlier, day by day
@@ -1712,7 +1741,7 @@ function storeCsv(rows) {
   });
   const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a"), now = new Date(), p = (n) => String(n).padStart(2, "0");
-  const per = pesta ? (state.pm === 11 ? "16-30Nov" : "Dec") : k === "sv" ? "Dec_SRP_value" : "Nov";
+  const per = pesta ? (state.pm === 11 ? "16-30Nov" : "Dec") : k === "sv" ? "Dec_SRP_value" : k === "az" ? "Dec_S+Z" : k === "a" ? "Nov_A_Series" : "Nov";
   a.href = URL.createObjectURL(blob);
   a.download = `Samsung_store_list_${CFG.title.replace(/\W+/g, "_")}_${per}_${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}.csv`;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);

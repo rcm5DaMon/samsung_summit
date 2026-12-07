@@ -69,7 +69,7 @@ It works the same way as `sbd_vivo` and `ip18-vs-ip17`.
   7ERABLUE (no longer sells Samsung) and DCs are never added. New exhibitions or stores are picked up automatically.
   Stores without a target in a view still add their sales to every total (region, BU, LOB, TSH) and show "no target";
   on-track and tier counts only count stores with a target. Site codes are trimmed (the Racing file has `" F285"`).
-- **Summit Device:** `brandname = SAMSUNG`, `Product_Category = Device`, **excluding Tablet** (`Detail_Cat <> TABLET`). **A Series:** the same with `Detail_Cat = A SERIES`.
+- **Summit Device:** `brandname = SAMSUNG`, `Product_Category = Device`, **all Detail_Cat including Tablet**. **A Series:** the same with `Detail_Cat = A SERIES`.
 - **Racing:** the same with `Detail_Cat` in `S SERIES`, `Z SERIES`. Each store has 5 tier targets, reached in order (tier 1 first).
   - **Tier** is set by the **month-end estimate** (`SUM_month_est_quantity`, S+Z). MTD is still shown next to it:
     estimate below T1 → **Under T1** · passes T1 but below T2 → **Tier 2** · passes T2 but below T3 → **Tier 3** ·
@@ -107,15 +107,15 @@ Anyone with the URL can see store names and figures.
 | Link | Shows | Data file |
 |---|---|---|
 | `…/samsung_summit/` (index) | opens Summit Device directly (set `HOME` in `scripts/build_pages.py`) | `data/summit.json` |
-| `summit.html` | Summit Device (Samsung Device excl. Tablet) | `data/<page>.json` |
+| `summit.html` | Summit Device (all Samsung Device incl. Tablet) | `data/<page>.json` |
 | `aseries.html` | A Series | `data/aseries.json` |
 | `racing.html` | Racing S+Z (tiers, growth MoM) | `data/racing.json` |
 | `pesta.html` | Pesta Akhir Tahun (qty + value, 16–30 Nov / December) | `data/pesta.json` |
 
 - Still **one BigQuery query** per refresh; `scripts/split_data.py` cuts the result into the four data files, so each
   page only carries its own targets and sales.
-- **Currently published: Summit Device and Pesta Akhir Tahun** (`ACTIVE = ("summit", "pesta")`, `HOME = "pesta"` in
-  `scripts/build_pages.py`). A Series and Racing are not built, but their data still refreshes; add them to `ACTIVE` to show them.
+- **Currently published: Summit Device, Additional (aseries.html) and Pesta Akhir Tahun** (`ACTIVE = ("summit", "aseries", "pesta")`,
+  `HOME = "pesta"` in `scripts/build_pages.py`). Racing is not built, but their data still refreshes; add them to `ACTIVE` to show them.
   With one dashboard the tab bar is hidden.
 - The four pages are built from one template, **`dashboard.html`**, by `scripts/build_pages.py` in the deploy job.
   To change the dashboard, edit `dashboard.html` only. To test locally: `dashboard.html?page=racing`.
@@ -142,8 +142,8 @@ Anyone with the URL can see store names and figures.
 
 ## Summit Device (target table `master_data.target_samsung_summit`)
 
-Month switch **November · qty | December · value (SRP)**; each month shows only its own measure. Products: Samsung Device
-**excluding Tablet**, every site that sells (same store list as the other dashboards).
+Month switch **November · qty | December · value (SRP)**; each month shows only its own measure. Products: **all Samsung Device,
+including Tablet** (A, S, Z, Tablet, M Series), every site that sells (same store list as the other dashboards).
 
 | Month | Target | Achievement | Estimate | Today |
 |---|---|---|---|---|
@@ -153,3 +153,12 @@ Month switch **November · qty | December · value (SRP)**; each month shows onl
 December amounts show in Rp (M = miliar, jt = juta). Stock and cover stay in units (cover uses the December unit estimate);
 there is no "stock vs gap" in December because the target is in value. Reading `sales_all_retail` adds about 0.47 GB per
 refresh (total ≈ 0.8 GB); the safety cap `MAX_GB` in `scripts/refresh.py` is 2.
+
+## Additional target (`aseries.html`, table `master_data.target_additional_samsung`)
+
+Month switch **November · A Series | December · S+Z Series**, both in units (`target_additional`).
+
+| Month | Achievement | Estimate | Today |
+|---|---|---|---|
+| November | Samsung Device, Detail_Cat = A SERIES units (`sales_vs_stock`) | month_est | – (month finished) |
+| December | Samsung Device, Detail_Cat = S SERIES + Z SERIES units (`sales_vs_stock`) | month_est (SUM_month_est_quantity) | POS units (`sales_daily`) |
