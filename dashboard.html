@@ -1467,7 +1467,7 @@ function renderBreakdown(rows) {
   const grp = (ss) => {
     const a = sumMetrics(ss, K1), b = K2 ? sumMetrics(ss, K2) : a;
     return { ss, a, b, n: ss.length, idx_all: a.idx ?? -1, idx_a: b.idx ?? -1, mom_all: a.mom ?? -9, mom_a: b.mom ?? -9, achv_all: a.achv, achv_a: b.achv, est_all: a.estAchv, est_a: b.estAchv, mtd_all: a.mtd, mtd_a: b.mtd,
-             tgt_all: a.target, tgt_a: b.target, today_all: a.today, today_a: b.today, on_all: a.onMtd, on_a: b.onMtd, inact: a.inactive, stock: a.stock, stock_a: b.stock };
+             tgt_all: a.target, tgt_a: b.target, today_all: a.today, today_a: b.today, todayQ_all: a.todayQ, on_all: a.onMtd, on_a: b.onMtd, inact: a.inactive, stock: a.stock, stock_a: b.stock };
   };
   let groups = [...by].map(([k, ss]) => ({ ...grp(ss), labels: keys.map(([kk]) => ss[0][kk]), name: ss[0][last] }));
   const dir = state.bDir === "asc" ? 1 : -1, sk = state.bSort;
@@ -1478,7 +1478,7 @@ function renderBreakdown(rows) {
   document.getElementById("brkNote").innerHTML = `${rows.length} stores in the current filter · time gone ${pct(expFrac)} · On track = stores with MTD ≥ target × ${D.doneDays}/${D.totalDays} (same as estimate ≥ target).${pesta ? ` <b>MTD vs LM</b> = MTD vs last month's same days (${D.lm.tdLabel}); <b>Index</b> = estimate ÷ last month (${D.lm.label}), above 1 = growing.` : ""} Click a row to filter the page to it, click a column to sort.`;
   const th = (k, l, c = "", g = "") => `<th data-k="${k}" class="${c}${g ? " gstart" : ""}" ${state.bSort === k ? `aria-sort="${state.bDir === "asc" ? "ascending" : "descending"}"` : ""}><span class="grp">${g || "&nbsp;"}</span>${l}</th>`;
   t.tHead.innerHTML = `<tr>${keys.map(([, l], i) => th(i === keys.length - 1 ? "name" : "", l, "l")).join("")}${th("n", "Stores")}
-    ${th("tgt_all", "Target", "bl", G1)}${th("mtd_all", "MTD")}${th("achv_all", "Achv", "l")}${th("today_all", "Today")}${th("est_all", "Est. achv")}${th("on_all", "On track")}${pesta ? th("mom_all", "MTD vs LM") + th("idx_all", "Index") : ""}
+    ${th("tgt_all", "Target", "bl", G1)}${th("mtd_all", "MTD")}${th("achv_all", "Achv", "l")}${th("today_all", K1 === "sv" ? "Today Rp" : "Today")}${K1 === "sv" ? th("todayQ_all", "Today qty") : ""}${th("est_all", "Est. achv")}${th("on_all", "On track")}${pesta ? th("mom_all", "MTD vs LM") + th("idx_all", "Index") : ""}
     ${K2 ? `${th("tgt_a", "Target", "bl", G2)}${th("mtd_a", "MTD")}${th("achv_a", "Achv", "l")}${th("today_a", "Today")}${th("est_a", "Est. achv")}${th("on_a", "On track")}${th("mom_a", "MTD vs LM")}${th("idx_a", "Index")}` : ""}
     ${th("inact", "No sale", "bl", "Today")}${th("stock", "Units", "bl", "Store stock")}</tr>`;
   const cells = (g) => {
@@ -1486,7 +1486,7 @@ function renderBreakdown(rows) {
     const on = (o) => `<b class="${o.onMtd === o.withT && o.withT ? "s-good" : ""}">${o.onMtd}</b><span class="muted">/${o.withT}</span>`;
     const est = (o) => estHtml({ target: o.target, onEst: o.est >= o.target, estAchv: o.estAchv });
     return `<td>${fmt(g.n)}</td>
-      <td class="bl">${fq(a.target, K1)}</td><td>${fq(a.mtd, K1)}</td><td class="l">${achvCell(a.achv, a.pace, a.target > 0)}</td><td class="${a.today ? "" : "muted"}">${D.hasToday ? fq(a.today, K1) + (K1 === "sv" ? ` <small class="muted">· ${fmt(a.todayQ)} u</small>` : "") : "—"}</td><td>${est(a)}</td><td>${on(a)}</td>${pesta ? `<td>${momHtml(a.mom)}</td><td>${idxHtml(a.idx)}</td>` : ""}
+      <td class="bl">${fq(a.target, K1)}</td><td>${fq(a.mtd, K1)}</td><td class="l">${achvCell(a.achv, a.pace, a.target > 0)}</td><td class="${a.today ? "" : "muted"}">${D.hasToday ? fq(a.today, K1) : "—"}</td>${K1 === "sv" ? `<td class="${a.todayQ ? "" : "muted"}">${D.hasToday ? fmt(a.todayQ) : "—"}</td>` : ""}<td>${est(a)}</td><td>${on(a)}</td>${pesta ? `<td>${momHtml(a.mom)}</td><td>${idxHtml(a.idx)}</td>` : ""}
       ${K2 ? `<td class="bl">${fq(b.target, K2)}</td><td>${fq(b.mtd, K2)}</td><td class="l">${achvCell(b.achv, b.pace, b.target > 0)}</td><td class="${b.today ? "" : "muted"}">${D.hasToday ? fq(b.today, K2) : "—"}</td><td>${est(b)}</td><td>${on(b)}</td><td>${momHtml(b.mom)}</td><td>${idxHtml(b.idx)}</td>` : ""}
       <td class="bl ${a.inactive ? "s-crit" : "muted"}">${D.hasToday ? fmt(a.inactive) : "—"}</td><td class="bl">${fmt(a.stock)}</td>`;
   };
