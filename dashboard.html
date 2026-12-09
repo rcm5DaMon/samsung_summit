@@ -375,6 +375,7 @@
     <span class="seg pesta-only" role="group" aria-label="Pesta month">
       <button type="button" data-pm="11" aria-pressed="true" title="16–30 November (15 days)">16–30 Nov</button>
       <button type="button" data-pm="12" aria-pressed="false" title="1–31 December">December</button>
+      <button type="button" data-pm="0" aria-pressed="false" title="Whole program 16 Nov – 31 Dec: November + December targets and sales together">Whole program</button>
     </span>
     <button type="button" class="ftoggle" id="fToggle" aria-expanded="false">Filters</button>
     <label>Business unit <select id="fBu"></select></label>
@@ -500,6 +501,8 @@ const PAGES = {
   pesta:   { prog: "p",   title: "Pesta Akhir Tahun", sub: "Pesta Akhir Tahun", h1: null },
 };
 const CFG = PAGES[PAGE] || PAGES.summit;
+// exhibition business units: not estimated (estimate = actual sales so far); only regular stores are projected
+const EXH_BU = ["9EXHIBITION", "10PRJ ERAFONE", "11PRJ IBOX", "12PRJ NASA"];
 // pages with a November / December switch: which program each month shows
 const MONTH_PROG = { summit: { 11: "all", 12: "sv" }, aseries: { 11: "a", 12: "az" } };
 const MONTH_LBL = {
@@ -536,6 +539,9 @@ const KI = { all: 0, a: 1, r: 2, p: 0, pv: 1, sv: 0, az: 0 };
 // targets measured in rupiah: Pesta value and Summit December (SRP value)
 const isMoney = (k = state.prog) => k === "pv" || k === "sv";          // index into each store's daily [all, a, r] / Pesta daily [qty, value]
 const isP = (k = state.prog) => k === "p" || k === "pv";
+// whole Pesta program: the bar tick is the share of the target due by now (Nov in full + Dec pro rata), not calendar time
+const goneLbl = () => isP() && state.pm === 0 ? "target due by now" : "time gone";
+const PM_LBL = { 11: "16–30 Nov", 12: "December", 0: "Whole program 16 Nov – 31 Dec" };
 // Summit and Pesta Akhir Tahun = every Samsung Device (A, S, Z, Tablet, other)
 const progCat = (cat, k = state.prog) => isP(k) || k === "all" || k === "sv" ? true : k === "a" ? cat === "A" : cat === "S" || cat === "Z";   // r / az = S+Z
 // Racing current tier, from MTD qty (completed days):
@@ -596,6 +602,8 @@ function prep(j) {
       t: { all: +td, a: +ta, r: tiers[0] }, tiers, seller: seller === "1",
       // a store is in a view when it is in that target file OR it sold Samsung Device (this month, last month or today) — no-target sellers still count in totals
       svt: +(sv12 || 0),                                                    // Summit December target value (SRP)
+      // exhibitions are temporary: their estimate = actual sales so far, never projected to month-end
+      exh: EXH_BU.includes((bu || "").toUpperCase()),
       at12: +(ta12 || 0),                                                   // Additional December target (S+Z units)
       inProg: { az: inA === "1" || seller === "1", sv: inS === "1" || seller === "1", all: inS === "1" || seller === "1", a: inA === "1" || seller === "1", r: inR === "1" || seller === "1",
                 p: inP === "1" || seller === "1", pv: inP === "1" || seller === "1" },
@@ -633,7 +641,7 @@ function prep(j) {
     return { start: st, end: en, totalDays: tot, doneDays: done, remDays: Math.max(1, tot - done), hasToday: !!todayD && todayD >= st && todayD <= en };
   };
   const pp = (j.pesta_periods || ["2026-11-16", "2026-11-30", "2026-12-01", "2026-12-31"]).map(parseDate);
-  const PER = { s: { start, end, totalDays, doneDays, remDays, hasToday: hasToday && todayD >= start && todayD <= end }, 11: per(pp[0], pp[1]), 12: per(pp[2], pp[3]) };
+  const PER = { s: { start, end, totalDays, doneDays, remDays, hasToday: hasToday && todayD >= start && todayD <= end }, 11: per(pp[0], pp[1]), 12: per(pp[2], pp[3]), 0: per(pp[0], pp[3]) };
   STORES.forEach((s) => {
     s.pd = { 11: Array.from({ length: PER[11].totalDays }, () => [0, 0]), 12: Array.from({ length: PER[12].totalDays }, () => [0, 0]) };
     s.pm = { 11: { q: 0, v: 0 }, 12: { q: 0, v: 0 } }; s.pe12 = { q: 0, v: 0 }; s.ptd = { q: 0, v: 0 };
@@ -646,6 +654,8 @@ function prep(j) {
     const di = Math.round((dt - PER[m].start) / dayMs); if (di < 0 || di >= PER[m].totalDays) return;
     s.pd[m][di][0] += +q; s.pd[m][di][1] += +v; s.pm[m].q += +q; s.pm[m].v += +v;
   });
+  STORES.forEach((s) => { s.pd[0] = [...s.pd[11], ...s.pd[12]]; s.pm[0] = { q: s.pm[11].q + s.pm[12].q, v: s.pm[11].v + s.pm[12].v };
+    s.pt[0] = { q: s.pt[11].q + s.pt[12].q, v: s.pt[11].v + s.pt[12].v }; });
   split(j.pest).forEach(([site, q, v]) => { const s = map.get(site); if (s) s.pe12 = { q: +q, v: +v }; });
   split(j.ptoday).forEach(([site, q, v]) => { const s = map.get(site); if (s) s.ptd = { q: +q, v: +v }; });
   // ----- Summit December: SRP value (sales_all_retail price_qty) per day, today's POS SRP value, December qty estimate for cover -----
@@ -690,25 +700,32 @@ function prep(j) {
 function applyPeriod() {
   const k = state.prog, pesta = isP(k), m = state.pm;
   Object.assign(D, pesta ? D.PER[m] : k === "sv" ? D.PER.sd : k === "az" ? D.PER.dq : D.PER.s);
-  if (pesta) D.lm = lmWindow(D);
+  if (pesta) D.lm = m === 0 ? lmWhole(D.PER[11], D.PER[12]) : lmWindow(D);
   const runEst = (x) => D.doneDays ? x / D.doneDays * D.totalDays : 0;
+  const P11 = D.PER[11], P12 = D.PER[12];
+  const est11 = (x) => P11.doneDays ? x / P11.doneDays * P11.totalDays : 0;          // 16-30 Nov run-rate (= actual once November is over)
+  // expected share of the target by now: whole program = November target pro rata to its 15 days + December target pro rata to its 31 days
+  const expOf = (t11, t12) => t11 * P11.doneDays / P11.totalDays + t12 * P12.doneDays / P12.totalDays;
+  let T = 0, E = 0;
   STORES.forEach((s) => {
     if (pesta) {
       const a = s.pm[m];
       s.t.p = s.pt[m].q; s.t.pv = s.pt[m].v; s.mtd.p = a.q; s.mtd.pv = a.v;
-      s.est.p = m === 11 ? runEst(a.q) : s.pe12.q; s.est.pv = m === 11 ? runEst(a.v) : s.pe12.v;
+      s.est.p = m === 11 ? runEst(a.q) : m === 12 ? s.pe12.q : est11(s.pm[11].q) + s.pe12.q;
+      s.est.pv = m === 11 ? runEst(a.v) : m === 12 ? s.pe12.v : est11(s.pm[11].v) + s.pe12.v;
+      s.pexp = m === 0 ? { p: expOf(s.pt[11].q, s.pt[12].q), pv: expOf(s.pt[11].v, s.pt[12].v) } : null;
+      if (s.pexp) { T += s.t[k]; E += s.pexp[k]; }
       s.today.p = D.hasToday ? s.ptd.q : 0; s.today.pv = D.hasToday ? s.ptd.v : 0;
       s.pdays = s.pd[m];
       const L = D.lm, lmDays = Array.from({ length: L.days }, () => [0, 0]);
       s.plm = { q: 0, v: 0 }; s.plmtd = { q: 0, v: 0 };
       s.pAll.forEach(([t, q, v]) => {
-        if (t < L.start.getTime() || t > L.end.getTime()) return;
-        const i = Math.round((t - L.start.getTime()) / dayMs);
+        const i = L.idxOf(t); if (i < 0) return;
         s.plm.q += q; s.plm.v += v; lmDays[i][0] += q; lmDays[i][1] += v;
         if (i < D.doneDays) { s.plmtd.q += q; s.plmtd.v += v; }
       });
       s.plmDays = lmDays;
-      s.models.forEach((x) => { x.mtd = m === 11 ? x.p11 : x.p12; x.est = m === 11 ? runEst(x.p11) : x.e12; });
+      s.models.forEach((x) => { x.mtd = m === 11 ? x.p11 : m === 12 ? x.p12 : x.p11 + x.p12; x.est = m === 11 ? runEst(x.p11) : m === 12 ? x.e12 : est11(x.p11) + x.e12; });
     } else if (k === "az") {
       s.t.az = s.at12; s.mtd.az = s.azm; s.est.az = s.azEst; s.today.az = D.hasToday ? s.today.r : 0; s.stock.az = s.stock.r;
       s.models.forEach((x) => { x.mtd = x.p12; x.est = x.e12; });                   // stock analysis in December units
@@ -717,6 +734,8 @@ function applyPeriod() {
       s.models.forEach((x) => { x.mtd = x.p12; x.est = x.e12; });                   // stock analysis in December units
     } else s.models.forEach((x) => { x.mtd = x.n.mtd; x.est = x.n.est; });
   });
+  // "time gone" tick on the bars: share of the period gone, or for the whole program the share of the target expected by now
+  D.expFrac = pesta && m === 0 && T > 0 ? E / T : D.totalDays ? D.doneDays / D.totalDays : 0;
 }
 
 // Pesta MoM: the same window one month earlier (16-30 Nov -> 16-30 Oct; December -> 1-30 Nov)
@@ -728,8 +747,22 @@ function lmWindow(P) {
   const days = Math.round((end - start) / dayMs) + 1, tdDays = Math.min(P.doneDays, days);
   const f = (d) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
   const tdEnd = new Date(start.getTime() + Math.max(0, tdDays - 1) * dayMs);
+  const monthName = start.toLocaleDateString("en-GB", { month: "long" });
   return { start, end, days, tdDays, label: `${start.getDate()}–${f(end)}`, tdLabel: tdDays ? (tdDays === 1 ? f(start) : `${start.getDate()}–${f(tdEnd)}`) : "—",
-           monthName: start.toLocaleDateString("en-GB", { month: "long" }) };
+           monthName, short: monthName.slice(0, 3),
+           idxOf: (t) => t < start.getTime() || t > end.getTime() ? -1 : Math.round((t - start.getTime()) / dayMs),
+           dateAt: (i) => new Date(start.getTime() + i * dayMs) };
+}
+// Whole program MoM: each window against its own last month, joined day by day:
+// 16-30 Nov <-> 16-30 Oct, 1-31 Dec <-> 1-30 Nov (so last month = 16-30 Oct + 1-30 Nov, 45 days)
+function lmWhole(P11, P12) {
+  const a = lmWindow(P11), b = lmWindow(P12), f = (d) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  const done = P11.doneDays + P12.doneDays, days = a.days + b.days, tdDays = Math.min(done, days);
+  const dateAt = (i) => i < a.days ? a.dateAt(i) : b.dateAt(i - a.days);
+  const tdEnd = tdDays ? dateAt(tdDays - 1) : null;
+  const tdLabel = !tdDays ? "—" : tdDays <= a.days ? `${a.start.getDate()}–${f(tdEnd)}` : `${a.label} + ${b.start.getDate()}–${f(tdEnd)}`;
+  return { start: a.start, end: b.end, days, tdDays, label: `${a.label} + ${b.label}`, tdLabel, monthName: "Last month", short: "LM",
+           idxOf: (t) => { const i = a.idxOf(t); if (i >= 0) return i; const j = b.idxOf(t); return j >= 0 ? a.days + j : -1; }, dateAt };
 }
 const momHtml = (g) => g == null ? `<span class="muted">—</span>` : `<span class="${g >= 0 ? "s-good" : "s-crit"}" style="font-weight:650">${g >= 0 ? "+" : ""}${Math.round(g * 100)}%</span>`;
 
@@ -737,14 +770,15 @@ const momHtml = (g) => g == null ? `<span class="muted">—</span>` : `<span cla
 function metrics(s, k = state.prog) {
   // the estimate is counted in whole units (as shown on the page), so tier / on-track use the same number people see:
   // a store estimated at 7.8 shows "8" and reaches a target of 8. Value (Rp) is kept as is.
-  const est = isMoney(k) ? s.est[k] : Math.round(s.est[k]);
+  // exhibitions are not estimated: their month-end figure is what they actually sold (completed days)
+  const est = s.exh ? s.mtd[k] : isMoney(k) ? s.est[k] : Math.round(s.est[k]);
   // today's POS only counts when today falls inside the period shown (e.g. not in the finished November view)
   const target = s.t[k], mtd = s.mtd[k], today = D.hasToday ? s.today[k] : 0, tot = mtd + today, stock = s.stock[k];
   // stock is always in units: for the value view, cover and "stock vs gap" use the qty estimate / qty gap
   // Summit December has a value target only: cover uses the December qty estimate, and there is no qty gap to compare stock with
   const estQ = k === "pv" ? Math.round(s.est.p) : k === "sv" ? Math.round(s.decQEst) : est;
   const gapQ = k === "pv" ? Math.max(0, s.t.p - (s.mtd.p + s.today.p)) : k === "sv" ? null : Math.max(0, target - tot);
-  const exp = target * D.doneDays / D.totalDays;
+  const exp = isP(k) && s.pexp ? s.pexp[k] : target * D.doneDays / D.totalDays;
   const pace = target ? (exp ? mtd / exp : 1) : null;
   const gap = Math.max(0, target - tot);
   const rate = D.doneDays ? mtd / D.doneDays : 0;
@@ -967,7 +1001,7 @@ function render() {
   const summitPg = PAGE === "summit";
   document.body.classList.toggle("month-pg", !!MONTH_PROG[PAGE]);
   document.querySelectorAll("[data-sm]").forEach((x) => x.setAttribute("aria-pressed", +x.dataset.sm === state.sm));
-  document.getElementById("h1").innerHTML = pesta ? `Samsung <span>Pesta Akhir Tahun · ${state.pm === 11 ? "16–30 Nov" : "December"}</span>`
+  document.getElementById("h1").innerHTML = pesta ? `Samsung <span>Pesta Akhir Tahun · ${PM_LBL[state.pm]}</span>`
     : summitPg ? `Samsung Summit <span>Device · ${state.sm === 12 ? "December · value SRP" : "November · qty"}</span>`
     : PAGE === "aseries" ? `Samsung Additional <span>${state.sm === 12 ? "S+Z Series · December" : "A Series · November"}</span>` : CFG.h1;
   document.getElementById("eyebrow").textContent = `Erajaya Region 5 · Samsung ${CFG.sub}`;
@@ -975,7 +1009,7 @@ function render() {
   const nIn = STORES.filter((s) => s.inProg[state.prog]).length;
   document.getElementById("sub").textContent =
     `${pesta ? "Program" : "Period"} ${longDate(D.start)} – ${longDate(D.end)} · ${D.doneDays} of ${D.totalDays} days complete (${pct(D.doneDays / D.totalDays)} time gone) · ${D.remDays} days left incl. today · ${nIn} stores` +
-    (pesta ? ` · all Samsung Device incl. Tablet · ${state.pm === 11 ? `estimate = MTD ÷ ${D.doneDays} days × ${D.totalDays}` : "estimate = month_est"}` : "") +
+    (pesta ? ` · all Samsung Device incl. Tablet · ${state.pm === 11 ? `estimate = MTD ÷ ${D.doneDays} days × ${D.totalDays}` : state.pm === 12 ? "estimate = month_est" : "estimate = 16–30 Nov actual + December month_est · on-track pace = Nov target + Dec target × days gone/31"}` : "") +
     (state.prog === "sv" ? ` · all Samsung Device incl. Tablet · SRP value (sales_all_retail price_qty)${D.j.srp_asof ? ` to ${longDate(D.j.srp_asof)}` : ""} · estimate = MTD ÷ ${D.doneDays} days × ${D.totalDays}` : "") +
     (summitPg && state.prog === "all" ? " · all Samsung Device units incl. Tablet" : "") +
     (state.prog === "a" ? " · target_additional vs A Series units" : state.prog === "az" ? " · target_additional vs S + Z Series units · estimate = month_est" : "");
@@ -1048,7 +1082,7 @@ function sumMetrics(rows, k = state.prog) {
 }
 
 function renderKpis(rows) {
-  const expFrac = D.doneDays / D.totalDays;
+  const expFrac = D.expFrac;
   const progCard = (k) => {
     if (k === "r") return racingCard();
     const o = sumMetrics(scopeStores(k), k), sel = state.prog === k;
@@ -1056,7 +1090,7 @@ function renderKpis(rows) {
       <div class="label">${PROG[k]} · MTD achievement</div>
       <div class="value">${pct(o.achv)} <small>${isMoney(k) ? "Rp " : ""}${fq(o.mtd, k)} / ${fq(o.target, k)}</small></div>
       <div class="bar" title="Tick = time gone (${pct(expFrac)}) · circle = month-end estimate"><i style="width:${Math.min(100, (o.achv || 0) * 100)}%"></i><b style="left:${expFrac * 100}%"></b><u style="left:${Math.min(100, (o.estAchv || 0) * 100)}%"></u></div>
-      <div class="foot">${statusHtml(statusOf(o.pace, o.target > 0))} · time gone ${pct(expFrac)}</div>
+      <div class="foot">${statusHtml(statusOf(o.pace, o.target > 0))} · ${goneLbl()} ${pct(expFrac)}</div>
       <div class="est">Est. ${isP(k) ? "program-end" : "month-end"} <b>${pct(o.estAchv)}</b> · ${isMoney(k) ? "Rp " + fv(o.est) : fmt(o.est) + " units"}</div>
       <div class="est">Incl. today <b>${pct(o.achvT)}</b> · gap ${fq(o.gapAgg, k)} · <b>${fd(o.gapAgg / D.remDays, k)}</b>/day</div>
       ${isP(k) ? `<div class="est" title="Last month = the same window one month earlier (${D.lm.label}): ${k === "pv" ? "Rp " + fv(o.lm) : fmt(o.lm) + " units"}. MTD vs last month to date = ${D.lm.tdLabel} (${D.lm.tdDays} days)">MoM vs ${D.lm.label}: index <b>${idxHtml(o.idx)}</b> · MTD ${momHtml(o.mom)} vs ${D.lm.tdLabel}</div>` : ""}</div>`;
@@ -1081,7 +1115,7 @@ function renderKpis(rows) {
         ${btn("growUp", o.grow)}<span class="s-good">▲ growing MoM (est. &gt; ${D.lm.label})</span>
         ${btn("growDown", o.notGrow)}<span class="s-crit">▼ not growing</span>
         ${o.noLm ? `${btn("noLm", o.noLm)}<span class="muted">no sales ${D.lm.label}</span>` : ""}</div>` : ""}
-      <div class="foot">of ${fmt(o.withT)} stores with a target · click a number to list them${o.onMtd === o.onEst && D.doneDays && !(isP() && state.pm === 12) ? `<br><span class="muted" title="The estimate = MTD ÷ ${D.doneDays} days × ${D.totalDays}, so a store whose MTD is on pace is also on track by estimate">Same count: the estimate is the MTD run-rate × ${D.totalDays}/${D.doneDays}</span>` : ""}</div></div>`;
+      <div class="foot">of ${fmt(o.withT)} stores with a target · click a number to list them${o.onMtd === o.onEst && D.doneDays && !(isP() && state.pm !== 11) ? `<br><span class="muted" title="The estimate = MTD ÷ ${D.doneDays} days × ${D.totalDays}, so a store whose MTD is on pace is also on track by estimate">Same count: the estimate is the MTD run-rate × ${D.totalDays}/${D.doneDays}</span>` : ""}</div></div>`;
   const runRate = o.rate, needDay = o.gapAgg / D.remDays;
   const today = `<div class="card kpi"><div class="label">Today so far · ${P}</div>
       <div class="value">${D.hasToday ? fq(o.today) : "—"} <small>${unitOf()}</small>${state.prog === "sv" && D.hasToday ? ` <span style="font-size:20px">· ${fmt(o.todayQ)}</span> <small>units</small>` : ""}</div>
@@ -1160,16 +1194,24 @@ function renderPace(rows) {
   const x = (i) => m.l + (i + 0.5) * iw / D.totalDays, y = (v) => m.t + ih - v / yMax * ih;
   let g = niceTicks(yMax, 5).map((t) => `<line x1="${m.l}" x2="${W - m.r}" y1="${y(t)}" y2="${y(t)}" stroke="var(--grid)"/><text x="${m.l - 6}" y="${y(t) + 4}" text-anchor="end">${fq(t)}</text>`).join("");
   for (let i = 0; i < D.totalDays; i += (i === 0 ? 4 : 5)) g += `<text x="${x(i)}" y="${H - 8}" text-anchor="middle">${new Date(D.start.getTime() + i * dayMs).getDate()}</text>`;
-  if ((D.totalDays - 1) % 5 !== 4) g += `<text x="${x(D.totalDays - 1)}" y="${H - 8}" text-anchor="middle">${D.end.getDate()}</text>`;
+  const lastTick = 4 + Math.floor((D.totalDays - 5) / 5) * 5;          // the final day gets its own label unless it would touch the last tick
+  if (D.totalDays - 1 !== lastTick && (D.totalDays - 1 - lastTick) * iw / D.totalDays >= 16) g += `<text x="${x(D.totalDays - 1)}" y="${H - 8}" text-anchor="middle">${D.end.getDate()}</text>`;
   const todayTxt = D.hasToday ? ` · MTD incl. today ${fq(c0 + o.today)}` : "";
   const paceLabel = k === "r"
     ? `T1 ${fq(o.target)}${o.tiers ? ` … T5 ${fq(o.tiers[4])}` : ""} · Est. ${isP(k) ? "end" : "month-end"} <tspan style="fill:var(--series-1);font-weight:600">${fq(o.est)} → ${o.hasTier ? TIER_LBL[o.zone] : "—"}</tspan> · index ${o.idx == null ? "—" : o.idx.toFixed(2)}${todayTxt}`
-    : `Target ${fq(o.target)} · Est. ${isP(k) ? "end" : "month-end"} <tspan style="fill:var(--series-1);font-weight:600">${fq(o.est)} (${pct(o.estAchv)})</tspan>${isP(k) && o.idx != null ? ` · vs ${D.lm.monthName.slice(0, 3)} ${o.idx.toFixed(2)}×` : ""}${todayTxt}`;
-  g += `<line x1="${x(-0.5)}" y1="${y(0)}" x2="${x(D.totalDays - 0.5)}" y2="${y(o.target)}" stroke="var(--target)" stroke-width="2" stroke-dasharray="5 4"/>
+    : `Target ${fq(o.target)} · Est. ${isP(k) ? "end" : "month-end"} <tspan style="fill:var(--series-1);font-weight:600">${fq(o.est)} (${pct(o.estAchv)})</tspan>${isP(k) && o.idx != null ? ` · vs ${D.lm.short} ${o.idx.toFixed(2)}×` : ""}${todayTxt}`;
+  // target pace: straight line, or for the Pesta whole program November's target over its 15 days, then December's over 31 days
+  const whole = isP(k) && state.pm === 0, vk = k === "pv" ? "v" : "q";
+  const T11 = whole ? rows.reduce((a, s) => a + s.pt[11][vk], 0) : 0, n11 = D.PER[11].totalDays;
+  const expAt = (i) => !whole ? o.target * (i + 1) / D.totalDays
+    : i < n11 ? T11 * (i + 1) / n11 : T11 + (o.target - T11) * (i + 1 - n11) / (D.totalDays - n11);
+  g += whole ? `<polyline points="${x(-0.5)},${y(0)} ${x(n11 - 0.5)},${y(T11)} ${x(D.totalDays - 0.5)},${y(o.target)}" fill="none" stroke="var(--target)" stroke-width="2" stroke-dasharray="5 4"/>`
+    : `<line x1="${x(-0.5)}" y1="${y(0)}" x2="${x(D.totalDays - 0.5)}" y2="${y(o.target)}" stroke="var(--target)" stroke-width="2" stroke-dasharray="5 4"/>`;
+  g += `
         ${k === "r" && o.tiers ? o.tiers.slice(1).map((tv, i) => `<line x1="${x(-0.5)}" y1="${y(0)}" x2="${x(D.totalDays - 0.5)}" y2="${y(tv)}" stroke="var(--target)" stroke-width="1" stroke-dasharray="2 4" opacity=".7"/>
           <text x="${x(D.totalDays - 0.5) + 2}" y="${y(tv) + 4}" style="font-size:10px">T${i + 2}</text>`).join("") + `<text x="${x(D.totalDays - 0.5) + 2}" y="${y(o.tiers[0]) + 4}" style="font-size:10px">T1</text>` : ""}
         ${lmCum.length ? `<polyline points="${[[x(-0.5), y(0)], ...lmCum.map((v, i) => [x(i), y(v)])].map((p) => p.join(",")).join(" ")}" fill="none" stroke="var(--text-muted)" stroke-width="1.5" stroke-dasharray="4 3" opacity=".85"/>
-          <text x="${x(lmCum.length - 1) + 4}" y="${y(lmCum[lmCum.length - 1]) - 4}" style="font-size:10px" text-anchor="end">${D.lm.monthName.slice(0, 3)} ${fq(lmCum[lmCum.length - 1])}</text>` : ""}
+          <text x="${x(lmCum.length - 1) + 4}" y="${y(lmCum[lmCum.length - 1]) - 4}" style="font-size:10px" text-anchor="end">${D.lm.short} ${fq(lmCum[lmCum.length - 1])}</text>` : ""}
         ${ph ? "" : `<text x="${m.l + 8}" y="${m.t + 14}" style="fill:var(--text-primary)">${paceLabel}</text>`}`;
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   if (ph) document.getElementById("paceNote").innerHTML = `<b>${paceLabel.replace(/<tspan[^>]*>/g, "").replace(/<\/tspan>/g, "")}</b> · ` + esc(document.getElementById("paceNote").textContent);
@@ -1195,13 +1237,13 @@ function renderPace(rows) {
   svg.querySelector("#phit").onmousemove = (e) => {
     const p = svgPoint(svg, e), i = Math.max(0, Math.min(D.totalDays - 1, Math.floor((p.x - m.l) / iw * D.totalDays)));
     cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", "visible");
-    const exp = o.target * (i + 1) / D.totalDays;
+    const exp = expAt(i);
     const act = i < D.doneDays ? cum[i] : (i === D.doneDays && D.hasToday ? c + o.today : null);
     const lbl = new Date(D.start.getTime() + i * dayMs).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
     tipAt(box, `<div>${lbl}${i === D.doneDays && D.hasToday ? " (today, partial)" : ""}</div>
       ${act != null ? `<div>Actual cum. <b>${fq(act)}</b>${i < D.doneDays ? ` · day ${fq(perDay[i])}` : ""}</div>` : ""}
       <div>Target pace <b>${fq(exp)}</b></div>${act != null ? `<div>vs pace <b>${act - exp >= 0 ? "+" : ""}${fq(act - exp)}</b></div>` : ""}
-      ${lmCum.length && i < lmCum.length ? `<div>Last month cum. (${new Date(D.lm.start.getTime() + i * dayMs).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}) <b>${fq(lmCum[i])}</b>${act != null && lmCum[i] ? ` · ${momHtml(act / lmCum[i] - 1)}` : ""}</div>` : ""}`, p.px, p.py);
+      ${lmCum.length && i < lmCum.length ? `<div>Last month cum. (${D.lm.dateAt(i).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}) <b>${fq(lmCum[i])}</b>${act != null && lmCum[i] ? ` · ${momHtml(act / lmCum[i] - 1)}` : ""}</div>` : ""}`, p.px, p.py);
   };
   svg.querySelector("#phit").onmouseleave = () => { cross.setAttribute("visibility", "hidden"); hideTip(box); };
 }
@@ -1217,7 +1259,7 @@ function renderTsh() {
   const list = [...by].map(([tsh, ss]) => ({ tsh, ...sumMetrics(ss) })).filter((o) => o.target > 0).sort((a, b) => b.achv - a.achv);
   const ph = isPhone(), W = ph ? 380 : 560, rowH = 19, m = { l: ph ? 110 : 128, r: ph ? 130 : 168, t: 4 }, H = m.t + list.length * rowH + 20, iw = W - m.l - m.r;
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-  const expFrac = D.doneDays / D.totalDays;
+  const expFrac = D.expFrac;
   const maxV = Math.max(expFrac, 0.25, ...list.map((o) => Math.max(o.achv, o.estAchv > 1.3 ? 1.3 : o.estAchv))) * 1.08;
   const x = (v) => m.l + Math.min(v, maxV) / maxV * iw;
   let g = "";
@@ -1236,7 +1278,7 @@ function renderTsh() {
   svg.innerHTML = g;
   svg.querySelectorAll(".hit").forEach((r) => {
     const o = list[+r.dataset.i];
-    r.onmousemove = (e) => { const p = svgPoint(svg, e); tipAt(box, `<div><b>${esc(o.tsh)}</b> · ${o.n} stores</div><div>MTD <b>${fq(o.mtd)}</b> / target <b>${fq(o.target)}</b> (${pct(o.achv)}) · time gone ${pct(expFrac)}</div><div>Est. month-end <b>${fq(o.est)}</b> (${pct(o.estAchv)})</div><div>On track: MTD ${o.onMtd}/${o.withT} · estimate ${o.onEst}/${o.withT}</div><div style="color:var(--text-muted)">Click to filter</div>`, p.px, p.py); };
+    r.onmousemove = (e) => { const p = svgPoint(svg, e); tipAt(box, `<div><b>${esc(o.tsh)}</b> · ${o.n} stores</div><div>MTD <b>${fq(o.mtd)}</b> / target <b>${fq(o.target)}</b> (${pct(o.achv)}) · ${goneLbl()} ${pct(expFrac)}</div><div>Est. month-end <b>${fq(o.est)}</b> (${pct(o.estAchv)})</div><div>On track: MTD ${o.onMtd}/${o.withT} · estimate ${o.onEst}/${o.withT}</div><div style="color:var(--text-muted)">Click to filter</div>`, p.px, p.py); };
     r.onmouseleave = () => hideTip(box);
     r.onclick = () => {
       state.tsh = state.tsh === o.tsh ? "" : o.tsh; state.store = ""; fillSelects(); render();
@@ -1256,7 +1298,7 @@ function oosOf(s, top) {
 }
 function achvCell(achv, pace, has) {
   if (!has) return `<span class="muted">—</span>`;
-  const [cls, label] = statusOf(pace, has), f = D.doneDays / D.totalDays;
+  const [cls, label] = statusOf(pace, has), f = D.expFrac;
   return `<span class="mini"><i style="width:${Math.min(100, achv * 100)}%"></i><b style="left:${f * 100}%"></b></span><span class="status ${cls}" title="${label}"><i class="dot"></i>${pct(achv)}</span>`;
 }
 function coverHtml(cover, stock) {
@@ -1274,10 +1316,10 @@ function renderReview(rows) {
   // Pesta MoM cells: last month (same window), MTD vs last month's same days, index = estimate ÷ last month
   const qCell = (o) => state.prog === "sv" ? `<td class="${o.todayQ ? "" : "muted"}">${D.hasToday ? fmt(o.todayQ) : "—"}</td>` : "";
   const momCells = (o) => mom ? `<td class="bl">${fq(o.lm)}</td><td title="MTD vs ${D.lm.tdLabel}: ${fq(o.lmtd)}">${momHtml(o.mom)}</td><td>${idxHtml(o.idx)}</td>` : "";
-  const expFrac = D.doneDays / D.totalDays;
+  const expFrac = D.expFrac;
   document.getElementById("reviewNote").innerHTML =
     `${P} · ${rows.length} stores. Click a group row to open or close it, a store row to focus the page on that store, a column to sort. ` +
-    `<b>On track MTD</b> = MTD ≥ target × ${D.doneDays}/${D.totalDays}. <b>On track est.</b> = ${(isP() && state.pm === 11) || state.prog === "sv" ? `estimate (MTD ÷ ${D.doneDays} days × ${D.totalDays})` : "month_est"} ≥ target.${state.prog === "pv" ? " Amounts in Rp (M = miliar, jt = juta); stock, cover and “vs gap” stay in units." : state.prog === "sv" ? " Amounts in Rp SRP (M = miliar, jt = juta); stock and cover in units (cover uses the December unit estimate)." : ""} <b>No sale / No trx</b> = no ${P} unit today / no transaction at all today. ` +
+    `<b>On track MTD</b> = ${isP() && state.pm === 0 ? `MTD ≥ November target + December target × ${D.PER[12].doneDays}/${D.PER[12].totalDays}` : `MTD ≥ target × ${D.doneDays}/${D.totalDays}`}. <b>Exhibitions</b> (9EXHIBITION, 10PRJ ERAFONE, 11PRJ IBOX, 12PRJ NASA) are not estimated: their estimate = actual sales so far; only stores are projected. <b>On track est.</b> = ${(isP() && state.pm === 11) || state.prog === "sv" ? `estimate (MTD ÷ ${D.doneDays} days × ${D.totalDays})` : isP() && state.pm === 0 ? "estimate (16–30 Nov actual + December month_est)" : "month_est"} ≥ target.${state.prog === "pv" ? " Amounts in Rp (M = miliar, jt = juta); stock, cover and “vs gap” stay in units." : state.prog === "sv" ? " Amounts in Rp SRP (M = miliar, jt = juta); stock and cover in units (cover uses the December unit estimate)." : ""} <b>No sale / No trx</b> = no ${P} unit today / no transaction at all today. ` +
     `${mom ? `<b>MoM</b> = vs the same window last month (${D.lm.label}): <b>MTD vs LM</b> compares MTD with ${D.lm.tdLabel}, <b>Index</b> = estimate ÷ last month (above 1 = growing). ` : ""}<b>Top-5 OOS</b> = which of this view's 5 best sellers (${top.map(esc).join(", ") || "—"}) the store has zero stock of.`;
   const cols = [
     ["name", "LOB / TSH / Store", "l", ""], ["n", "Stores", "", ""],
@@ -1414,7 +1456,7 @@ const CSORT = {
   r: [["name", "Name A→Z"], ["zone", "Tier · lowest first"], ["toT5", "Tier 5 gap · biggest first"], ["toNext", "Move-up gap · biggest first"], ["idx", "Growth index · lowest first"], ["today", "Today · lowest first"]],
 };
 function renderCards(rows) {
-  const k = state.prog, isR = k === "r", el = document.getElementById("revCards"), expFrac = D.doneDays / D.totalDays;
+  const k = state.prog, isR = k === "r", el = document.getElementById("revCards"), expFrac = D.expFrac;
   const opts = CSORT[isR ? "r" : "all"];
   if (!opts.some((o) => o[0] === state.cSort)) state.cSort = "name";
   const key = state.cSort, desc = ["gap", "toT5", "toNext"].includes(key);
@@ -1489,7 +1531,7 @@ function renderBreakdown(rows) {
   // two targets side by side: Summit Device + A Series, or Pesta qty + Pesta value
   const pesta = isP(), K1 = pesta ? "p" : state.prog, K2 = pesta ? "pv" : null;
   const G1 = pesta ? "Pesta · qty" : PROG[K1], G2 = pesta ? "Pesta · value (Rp)" : "";
-  document.getElementById("brkTitle").textContent = pesta ? `Breakdown · Pesta Akhir Tahun qty and value · ${state.pm === 11 ? "16–30 Nov" : "December"}` : `Breakdown · ${PROG[K1]}`;
+  document.getElementById("brkTitle").textContent = pesta ? `Breakdown · Pesta Akhir Tahun qty and value · ${PM_LBL[state.pm]}` : `Breakdown · ${PROG[K1]}`;
   const t = document.getElementById("brkTable"), keys = BRK[state.brk], last = keys[keys.length - 1][0];
   const by = new Map();
   rows.forEach((s) => { const k = keys.map(([kk]) => s[kk]).join("\u0001"); (by.get(k) || by.set(k, []).get(k)).push(s); });
@@ -1503,8 +1545,8 @@ function renderBreakdown(rows) {
   const val = (g) => sk === "name" ? g.labels.join(" ") : (g[sk] ?? -1);
   groups.sort((x, y) => (keys.length > 1 ? x.labels[0].localeCompare(y.labels[0]) : 0)
     || ((typeof val(x) === "string" ? val(x).localeCompare(val(y)) : val(x) - val(y)) * dir));
-  const tot = grp(rows), expFrac = D.doneDays / D.totalDays;
-  document.getElementById("brkNote").innerHTML = `${rows.length} stores in the current filter · time gone ${pct(expFrac)} · On track = stores with MTD ≥ target × ${D.doneDays}/${D.totalDays} (same as estimate ≥ target).${pesta ? ` <b>MTD vs LM</b> = MTD vs last month's same days (${D.lm.tdLabel}); <b>Index</b> = estimate ÷ last month (${D.lm.label}), above 1 = growing.` : ""} Click a row to filter the page to it, click a column to sort.`;
+  const tot = grp(rows), expFrac = D.expFrac;
+  document.getElementById("brkNote").innerHTML = `${rows.length} stores in the current filter · ${goneLbl()} ${pct(expFrac)} · On track = stores with MTD ≥ ${pesta && state.pm === 0 ? `November target + December target × ${D.PER[12].doneDays}/${D.PER[12].totalDays}` : `target × ${D.doneDays}/${D.totalDays}`}.${pesta ? ` <b>MTD vs LM</b> = MTD vs last month's same days (${D.lm.tdLabel}); <b>Index</b> = estimate ÷ last month (${D.lm.label}), above 1 = growing.` : ""} Click a row to filter the page to it, click a column to sort.`;
   const th = (k, l, c = "", g = "") => `<th data-k="${k}" class="${c}${g ? " gstart" : ""}" ${state.bSort === k ? `aria-sort="${state.bDir === "asc" ? "ascending" : "descending"}"` : ""}><span class="grp">${g || "&nbsp;"}</span>${l}</th>`;
   t.tHead.innerHTML = `<tr>${keys.map(([, l], i) => th(i === keys.length - 1 ? "name" : "", l, "l")).join("")}${th("n", "Stores")}
     ${th("tgt_all", "Target", "bl", G1)}${th("mtd_all", "MTD")}${th("achv_all", "Achv", "l")}${th("today_all", K1 === "sv" ? "Today Rp" : "Today")}${K1 === "sv" ? th("todayQ_all", "Today qty") : ""}${th("est_all", "Est. achv")}${th("on_all", "On track")}${pesta ? th("mom_all", "MTD vs LM") + th("idx_all", "Index") : ""}
@@ -1741,7 +1783,7 @@ function storeCsv(rows) {
   });
   const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a"), now = new Date(), p = (n) => String(n).padStart(2, "0");
-  const per = pesta ? (state.pm === 11 ? "16-30Nov" : "Dec") : k === "sv" ? "Dec_SRP_value" : k === "az" ? "Dec_S+Z" : k === "a" ? "Nov_A_Series" : "Nov";
+  const per = pesta ? ({ 11: "16-30Nov", 12: "Dec", 0: "16Nov-31Dec" })[state.pm] : k === "sv" ? "Dec_SRP_value" : k === "az" ? "Dec_S+Z" : k === "a" ? "Nov_A_Series" : "Nov";
   a.href = URL.createObjectURL(blob);
   a.download = `Samsung_store_list_${CFG.title.replace(/\W+/g, "_")}_${per}_${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}.csv`;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
